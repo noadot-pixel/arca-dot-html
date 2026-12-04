@@ -148,3 +148,6 @@ textarea { width: 100%; height: 220px; resize: vertical; font: 13px/1.5 "JetBrai
   .stage { min-height: 260px }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+.bulk .seg { margin-top: 2px }
+.bulk .row + .lb { margin-top: 12px }
+#fillRow[hidden] { display: none }

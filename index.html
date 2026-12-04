@@ -47,11 +47,16 @@
             <button type="button" id="closeAll">모두 숨기기</button>
             <label class="chk"><input type="checkbox" id="openNew"> 새 레이어는 처음부터 보이게</label>
           </div>
-          <div class="row">
+          <span class="lb">처음부터 보이는 레이어를 숨기는 방식</span>
+          <div class="seg" role="radiogroup" aria-label="숨기는 방식">
+            <label><input type="radio" name="hide" value="push" checked> 밀어내기 (추천)</label>
+            <label><input type="radio" name="hide" value="cover"> 덮기</label>
+          </div>
+          <p class="hint" id="hideHint"></p>
+          <div class="row" id="fillRow">
             <label class="chk"><input type="checkbox" id="fillOn" checked> 숨길 때 투명한 자리를 배경색으로 덮기</label>
             <label class="color">배경색 <input type="color" id="fillColor" value="#ffffff"></label>
           </div>
-          <p class="hint">아카는 글을 올릴 때 &lt;details&gt;의 open을 지워요. 그래서 처음부터 보이는 레이어는 바탕에 미리 그려 두고, 누르면 그 자리를 원래 그림으로 덮어 숨겨요. 바탕이 투명한 자리는 덮을 그림이 없어서 배경색으로 덮어요. 글 배경과 같은 색을 고르세요 (아카 다크 모드에서는 그 칸이 배경색으로 보여요).</p>
         </div>
 
         <div id="lprops" hidden>
@@ -95,7 +100,7 @@
             <li>뒤 레이어가 앞 레이어 자리 안에 <b>완전히 들어가면 누를 방법이 없어요</b>. 목록에 <span class="bad">누를 수 없음</span>이 뜨면 위치를 옮기거나 순서를 바꾸세요.</li>
             <li>일부만 겹치면 안 가려진 칸만 누를 수 있어요. 목록에 누를 수 있는 칸 수가 나와요.</li>
             <li>레이어는 바탕보다 클 수 없고, 바탕 밖으로 나갈 수 없어요.</li>
-            <li>처음부터 보이는 레이어끼리 겹친 상태에서 여러 개를 함께 누르면, 겹친 칸은 순서대로 정확히 안 맞을 수 있어요. 하나씩 누를 때는 정확해요.</li>
+            <li>숨기는 방식이 <b>덮기</b>일 때, 처음부터 보이는 레이어끼리 겹친 상태에서 여러 개를 함께 누르면 겹친 칸이 정확히 안 맞을 수 있어요. 밀어내기는 늘 정확해요.</li>
           </ul>
         </details>
         <details class="more">
@@ -168,7 +173,7 @@
         <li><b>+ 레이어 추가</b>로 겹칠 이미지(옷, 표정 등)를 올리고, <b>배치</b> 화면에서 끌어서 자리를 잡습니다. 바탕과 같은 크기로 그린 레이어는 그림이 있는 자리에 바로 놓여요.</li>
         <li><b>눌러 보기</b>로 바꿔 아카에서처럼 눌러 보고, <b>코드 복사</b> 후 아카 글쓰기의 <b>HTML 편집</b> 모드에 붙여 넣습니다.</li>
         <li>작업은 이 브라우저에 자동 저장돼서 새로고침해도 남아요. 처음부터 하려면 <b>예시로 초기화</b>를 누르세요.</li>
-        <li>아카 서식이 바뀐 것 같으면 <b>서식 테스트 코드</b>로 A~E가 아직 되는지 확인할 수 있어요.</li>
+        <li>아카 서식이 바뀐 것 같으면 <b>서식 테스트 코드</b>로 A~F가 아직 되는지 확인할 수 있어요.</li>
       </ol>
     </div>
   </div>

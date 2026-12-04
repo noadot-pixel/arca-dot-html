@@ -304,6 +304,46 @@
       body + '</details></div>';
   }
 
+  /**
+   * '처음부터 보이는' 레이어 → 밀어내기 방식 래퍼 HTML.
+   *
+   * 레이어 자리 크기의 overflow:hidden 상자 안에 [details(summary + 빈 칸)] 다음 레이어 그림을 둔다.
+   *  - 닫힘(처음 상태): summary 높이만큼 내려온 그림을 margin-top:-h%로 상자 맨 위에 올려 보인다.
+   *  - 펼침(누름): details 안의 빈 칸(높이 2h)이 그림을 상자 밖 아래로 밀어내서 잘려 사라진다.
+   * 바탕에 아무것도 미리 그리지 않으므로 숨기면 뒤의 바탕·레이어가 그대로(투명 포함) 보인다.
+   */
+  function layerPushHTML(l, i, W, H, o) {
+    const L = l.grid;
+    const imgH = H / W * 100;
+    const start = imgH + i * GAP * 2 + GAP;
+    const h = L.H / W * 100;
+    const A = start - l.y / W * 100;
+    const hint = o.hint ? `;outline:2px dashed ${o.hintColor};outline-offset:-2px` : '';
+    const label = esc(l.name || '표시 / 숨기기');
+
+    const empty = y => { for (let x = 0; x < L.W; x++) if (L.px[y * L.W + x] >= 0) return false; return true; };
+    let top = 0, bottom = L.H;
+    while (top < bottom && empty(top)) top++;
+    while (bottom > top && empty(bottom - 1)) bottom--;
+    const rows = [];
+    for (let y = top; y < bottom;) {
+      let n = 1;
+      if (o.merge) while (y + n < bottom && sameRow(L.px, L.W, y, y + n)) n++;
+      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, 'grad', y + n < bottom));
+      y += n;
+    }
+    const body = rows.length
+      ? `<div style="display:block;margin:-${num(h - top / W * 100)}% 0 0;padding:0;border:0">${rows.join('')}</div>`
+      : '';
+
+    return `<div style="${WRAP_STYLE}">` +
+      `<div style="display:block;box-sizing:content-box;width:100%;height:0;margin:-${num(A)}% 0 ${num(A - h)}%;padding:0 0 ${num(h)}%;border:0;overflow:hidden">` +
+      `<details style="display:block;margin:0;padding:0;border:0">` +
+      `<summary style="display:inline-block;vertical-align:top;box-sizing:content-box;width:${pct(L.W, W)}%;height:0;margin:0 0 0 ${pct(l.x, W)}%;padding:${num(h)}% 0 0;border:0;background:transparent;font-size:0;line-height:0;cursor:pointer;list-style:none${hint}">${label}</summary>` +
+      `<div style="padding:${num(h * 2)}% 0 0"> </div></details>` +
+      body + '</div></div>';
+  }
+
   /** 레이어가 바탕 안에 온전히 들어가는지 */
   const fits = (l, W, H) => l.grid && l.grid.W >= 1 && l.grid.H >= 1 &&
     l.x >= 0 && l.y >= 0 && l.x + l.grid.W <= W && l.y + l.grid.H <= H;
@@ -316,7 +356,12 @@
   function build(g, o, layers) {
     const { W, H } = g;
     const list = (layers || []).filter(l => fits(l, W, H));
-    const p = plan(g, list, o.fill);
+    // push(기본): 처음부터 보이는 레이어를 밀어내기로 숨김 → 바탕은 그대로, 덮을 계산이 필요 없다.
+    // cover: overflow를 못 쓰는 경우용. 바탕에 미리 그리고 누르면 원래 그림으로 덮는다.
+    const push = o.hide !== 'cover';
+    const p = push
+      ? { baked: g, contents: list.map(l => ({ x: l.x, y: l.y, ...l.grid })), stuck: list.map(() => 0), filled: list.map(() => 0) }
+      : plan(g, list, o.fill);
     const px = p.baked.px;
     const parts = [`<div style="width:100%;max-width:${o.maxw}px;margin:0 auto;padding:0;border:0;font-size:0;line-height:0">`];
     let y = 0, rows = 0, runsTotal = 0;
@@ -327,7 +372,7 @@
       parts.push(rowHTML(runs, h, W, o.mode, y + h < H));
       rows++; runsTotal += runs.length; y += h;
     }
-    list.forEach((l, i) => parts.push(layerHTML(l, i, W, H, o, p.contents[i])));
+    list.forEach((l, i) => parts.push(push && l.open ? layerPushHTML(l, i, W, H, o) : layerHTML(l, i, W, H, o, p.contents[i])));
     parts.push('</div>');
     return { html: parts.join(''), rows, runs: runsTotal, details: list.length, stuck: p.stuck, filled: p.filled };
   }
@@ -345,8 +390,10 @@
       build(g, { ...base, mode: 'grad' }, [{ name: '레이어 테스트', x: 2, y: 1, grid: green }]).html +
       '<p><br></p>' + label('D. 레이어 순서: 왼쪽 위 칸을 누르면 흰색, 바로 옆 칸을 누르면 초록 두 칸이 나오면 정상 (흰색이 앞)') +
       build(g, { ...base, mode: 'grad' }, [{ name: '뒤', x: 0, y: 0, grid: green }, { name: '앞', x: 0, y: 0, grid: white }]).html +
-      '<p><br></p>' + label('E. 처음부터 보임: 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 바뀌면 정상') +
-      build(g, { ...base, mode: 'grad' }, [{ name: '펼침 테스트', x: 2, y: 1, grid: green, open: true }]).html +
+      '<p><br></p>' + label('E. 처음부터 보임 (밀어내기): 오른쪽 위 두 칸이 처음부터 초록이고, 누르면 사라지고 원래의 보라 칸과 빈(투명) 칸이 보이면 정상. 아래로 초록이 삐져나오면 overflow가 막힌 것이니 숨기는 방식을 "덮기"로 바꾸세요') +
+      build(g, { ...base, mode: 'grad', hide: 'push' }, [{ name: '밀어내기 테스트', x: 2, y: 0, grid: green, open: true }]).html +
+      '<p><br></p>' + label('F. 처음부터 보임 (덮기): 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 바뀌면 정상') +
+      build(g, { ...base, mode: 'grad', hide: 'cover' }, [{ name: '덮기 테스트', x: 2, y: 1, grid: green, open: true }]).html +
       '<p><br></p><p><br></p>';
   }
 

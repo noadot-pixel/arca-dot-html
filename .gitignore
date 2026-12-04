@@ -1,0 +1,6 @@
+# 참고용 원문(타인 게시글)과 리팩터링 전 단일 파일은 올리지 않음
+원문.txt
+___HTML.html
+.vscode/
+Thumbs.db
+.DS_Store

@@ -47,7 +47,11 @@
             <button type="button" id="closeAll">모두 숨기기</button>
             <label class="chk"><input type="checkbox" id="openNew"> 새 레이어는 처음부터 보이게</label>
           </div>
-          <p class="hint">아카는 글을 올릴 때 &lt;details&gt;의 open을 지워요. 그래서 처음부터 보이는 레이어는 바탕에 미리 그려 두고, 누르면 그 자리를 원래 그림으로 덮어 숨겨요. 바탕이 투명한 자리는 덮을 그림이 없어서 숨겨지지 않아요.</p>
+          <div class="row">
+            <label class="chk"><input type="checkbox" id="fillOn" checked> 숨길 때 투명한 자리를 배경색으로 덮기</label>
+            <label class="color">배경색 <input type="color" id="fillColor" value="#ffffff"></label>
+          </div>
+          <p class="hint">아카는 글을 올릴 때 &lt;details&gt;의 open을 지워요. 그래서 처음부터 보이는 레이어는 바탕에 미리 그려 두고, 누르면 그 자리를 원래 그림으로 덮어 숨겨요. 바탕이 투명한 자리는 덮을 그림이 없어서 배경색으로 덮어요. 글 배경과 같은 색을 고르세요 (아카 다크 모드에서는 그 칸이 배경색으로 보여요).</p>
         </div>
 
         <div id="lprops" hidden>

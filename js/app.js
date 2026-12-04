@@ -53,13 +53,16 @@
       mode: document.querySelector('input[name=mode]:checked').value,
       hint: $('hint').checked,
       hintColor: $('hintColor').value,
-      openNew: $('openNew').checked
+      openNew: $('openNew').checked,
+      fillOn: $('fillOn').checked,
+      fillColor: $('fillColor').value,
+      fill: $('fillOn').checked ? parseInt($('fillColor').value.slice(1), 16) : null
     };
   }
 
   function saveOpts(o) {
-    const { alpha, maxw, merge, mode, hint, hintColor, openNew } = o;
-    store.set({ alpha, maxw, merge, mode, hint, hintColor, openNew });
+    const { alpha, maxw, merge, mode, hint, hintColor, openNew, fillOn, fillColor } = o;
+    store.set({ alpha, maxw, merge, mode, hint, hintColor, openNew, fillOn, fillColor });
   }
 
   function loadOpts() {
@@ -71,6 +74,8 @@
     if (typeof s.hint === 'boolean') $('hint').checked = s.hint;
     if (/^#[0-9a-f]{6}$/i.test(s.hintColor || '')) $('hintColor').value = s.hintColor;
     if (typeof s.openNew === 'boolean') $('openNew').checked = s.openNew;
+    if (typeof s.fillOn === 'boolean') $('fillOn').checked = s.fillOn;
+    if (/^#[0-9a-f]{6}$/i.test(s.fillColor || '')) $('fillColor').value = s.fillColor;
   }
 
   /* ---------- 작업 저장 (IndexedDB: 이미지 원본 파일째) ---------- */
@@ -347,8 +352,8 @@
     const ok = usable();
     const cov = C.coverage(ok, g.W, g.H);
     const r = C.build(g, o, ok);
-    state.layers.forEach(l => { l.cov = null; l.stuck = 0; });
-    ok.forEach((l, i) => { l.cov = cov[i]; l.stuck = r.stuck[i]; });
+    state.layers.forEach(l => { l.cov = null; l.stuck = 0; l.filled = 0; });
+    ok.forEach((l, i) => { l.cov = cov[i]; l.stuck = r.stuck[i]; l.filled = r.filled[i]; });
     state.code = r.html;
     $('code').value = r.html;
     if (state.view === 'edit') {
@@ -376,6 +381,7 @@
     const size = `${l.grid.W}×${l.grid.H}칸${l.open ? ' · 처음에 보임' : ''}`;
     if (!l.cov) return { t: size };
     if (l.stuck && l.cov.free) return { t: `${size} · 투명 바탕 위 ${l.stuck}칸은 숨겨지지 않음`, warn: true };
+    if (l.filled && l.cov.free === l.cov.total) return { t: `${size} · 숨길 때 ${l.filled}칸은 배경색` };
     if (l.cov.free === 0) return { t: '누를 수 없음 · 앞 레이어에 완전히 가려짐', bad: true };
     if (l.cov.free < l.cov.total) return { t: `${size} · 누를 수 있는 칸 ${l.cov.free}/${l.cov.total}`, warn: true };
     return { t: size };
@@ -573,7 +579,7 @@
 
   $('dot').addEventListener('input', () => { $('auto').checked = false; recompute(); });
   ['auto', 'alpha'].forEach(id => $(id).addEventListener('input', recompute));
-  ['maxw', 'merge', 'hint', 'hintColor'].forEach(id => $(id).addEventListener('input', render));
+  ['maxw', 'merge', 'hint', 'hintColor', 'fillOn', 'fillColor'].forEach(id => $(id).addEventListener('input', render));
   document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', render));
 
   const VIEW_HINT = {

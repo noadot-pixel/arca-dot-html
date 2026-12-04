@@ -192,10 +192,10 @@
    *  - 처음에 숨은 레이어: 누르면 레이어 색을 그린다.
    *  - 처음에 보이는 레이어: 누르면 그 아래 그림(바탕 + 더 뒤의 '처음에 보임' 레이어)을 그린다.
    *  - 앞쪽의 '처음에 보임' 레이어에 가려진 칸은 처음 화면에서 안 보이므로 건드리지 않는다.
-   *  - 바탕이 투명한 칸은 덮을 그림이 없어서 숨길 수 없다 → stuck 으로 센다.
-   * 반환: { baked:{W,H,px}, contents:[{W,H,px}], stuck:[칸 수] }
+   *  - 바탕이 투명한 칸은 덮을 그림이 없다 → fill(배경색 키)이 있으면 그 색으로 덮고, 없으면 stuck 으로 센다.
+   * 반환: { baked:{W,H,px}, contents:[{W,H,px}], stuck:[칸 수], filled:[칸 수] }
    */
-  function plan(g, layers) {
+  function plan(g, layers, fill) {
     const { W, H } = g;
     const n = layers.length;
     const each = (l, fn) => {
@@ -217,19 +217,22 @@
     }
     // 뒤에서 앞으로 쌓으며 내용 계산
     const baked = Int32Array.from(g.px);
-    const contents = new Array(n), stuck = new Array(n).fill(0);
+    const contents = new Array(n), stuck = new Array(n).fill(0), filled = new Array(n).fill(0);
+    const useFill = Number.isInteger(fill) && fill >= 0;
     for (let i = 0; i < n; i++) {
       const l = layers[i], L = l.grid;
       const px = new Int32Array(L.W * L.H).fill(-1);
       each(l, (j, p, k) => {
         if (covered[i][j]) return;
         if (!l.open) { px[j] = k; return; }
-        if (baked[p] < 0) stuck[i]++; else px[j] = baked[p];
+        if (baked[p] >= 0) px[j] = baked[p];
+        else if (useFill) { px[j] = fill; filled[i]++; }
+        else stuck[i]++;
       });
       if (l.open) each(l, (j, p, k) => { baked[p] = k; });
       contents[i] = { W: L.W, H: L.H, px };
     }
-    return { baked: { W, H, px: baked }, contents, stuck };
+    return { baked: { W, H, px: baked }, contents, stuck, filled };
   }
 
   /** 레이어 하나 → 래퍼 HTML. i = 몇 번째 레이어인지 (위치 계산용), L = 누르면 그릴 내용 */
@@ -268,13 +271,13 @@
 
   /**
    * 격자 → 아카용 HTML
-   * o: { mode:'grad'|'block', maxw, merge, hint, hintColor }
+   * o: { mode:'grad'|'block', maxw, merge, hint, hintColor, fill(투명 자리 덮을 색 키, 없으면 null) }
    * layers: 뒤→앞 순서 [{ name, x, y, grid:{W,H,px}, open }]  (바탕 밖으로 나가는 레이어는 빠진다)
    */
   function build(g, o, layers) {
     const { W, H } = g;
     const list = (layers || []).filter(l => fits(l, W, H));
-    const p = plan(g, list);
+    const p = plan(g, list, o.fill);
     const px = p.baked.px;
     const parts = [`<div style="width:100%;max-width:${o.maxw}px;margin:0 auto;padding:0;border:0;font-size:0;line-height:0">`];
     let y = 0, rows = 0, runsTotal = 0;
@@ -287,7 +290,7 @@
     }
     list.forEach((l, i) => parts.push(layerHTML(l, i, W, H, o, p.contents[i])));
     parts.push('</div>');
-    return { html: parts.join(''), rows, runs: runsTotal, details: list.length, stuck: p.stuck };
+    return { html: parts.join(''), rows, runs: runsTotal, details: list.length, stuck: p.stuck, filled: p.filled };
   }
 
   /** 아카 서식이 바뀌었는지 확인하는 작은 테스트 코드 */

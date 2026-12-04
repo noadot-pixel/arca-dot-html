@@ -10,9 +10,11 @@
 
   const state = {
     src: null,        // 바탕 원본 픽셀 { w, h, d }
+    srcBlob: null,    // 바탕 원본 파일 (작업 저장용, 예시면 null)
+    srcName: '',
     g: null,          // 칸 격자 { W, H, px }
     dot: 1,
-    regions: [],      // { id, name, x0, y0, x1, y1, kind, layerSrc, layerName, layer, layerErr, content, html, open }
+    regions: [],      // { id, name, x0, y0, x1, y1, kind, layerSrc, layerBlob, layerName, layer, layerErr, content, html, open }
     sel: -1,
     view: 'edit',
     code: ''
@@ -20,10 +22,104 @@
   let uid = 1;
 
   /* ---------- 저장 ---------- */
+  // 설정값은 localStorage, 이미지가 들어가는 작업(바탕·영역·레이어)은 용량 큰 IndexedDB
   const store = {
     get() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (e) { return {}; } },
     set(v) { try { localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch (e) { /* 사생활 모드 등 */ } }
   };
+
+  const work = (() => {
+    const DB = 'dot2arca', ST = 'work', KEY = 'current';
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const q = indexedDB.open(DB, 1);
+      q.onupgradeneeded = () => q.result.createObjectStore(ST);
+      q.onsuccess = () => res(q.result);
+      q.onerror = () => rej(q.error);
+    }));
+    const tx = (mode, fn) => open().then(db => new Promise((res, rej) => {
+      const t = db.transaction(ST, mode);
+      const q = fn(t.objectStore(ST));
+      t.oncomplete = () => res(q.result);
+      t.onerror = () => rej(t.error);
+    }));
+    return {
+      load: () => tx('readonly', s => s.get(KEY)),
+      save: v => tx('readwrite', s => s.put(v, KEY)),
+      clear: () => tx('readwrite', s => s.delete(KEY))
+    };
+  })();
+
+  let restoring = true, saveTimer = 0;
+
+  /** 지금 작업을 저장 가능한 형태로 (이미지는 원본 파일 그대로) */
+  function snapshot() {
+    return {
+      v: 1,
+      base: state.srcBlob ? { blob: state.srcBlob, name: state.srcName } : null,
+      auto: $('auto').checked,
+      dot: parseInt($('dot').value, 10) || 1,
+      sel: state.sel,
+      regions: state.regions.map(r => ({
+        name: r.name, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, kind: r.kind,
+        content: r.content, html: r.html, open: r.open, layerName: r.layerName,
+        layerBlob: r.layerBlob || null,
+        layerGrid: !r.layerBlob && r.layer ? { W: r.layer.W, H: r.layer.H, px: r.layer.px } : null
+      }))
+    };
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer); saveTimer = 0;
+    work.save(snapshot()).catch(() => say('작업을 저장하지 못했어요. (사생활 보호 모드이거나 저장 공간이 부족해요)'));
+  }
+
+  function persist() {
+    if (restoring) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 250);
+  }
+
+  // 저장 대기 중에 새로고침·탭 닫기를 하면 바로 저장
+  window.addEventListener('pagehide', () => { if (saveTimer) saveNow(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) saveNow(); });
+
+  /** 저장된 작업 불러오기. 없거나 깨졌으면 예시 */
+  async function restore() {
+    let w = null;
+    try { w = await work.load(); } catch (e) { /* IndexedDB 못 씀 */ }
+    if (!w || w.v !== 1) { sample(); restoring = false; return; }
+    try {
+      if (w.base) {
+        state.src = await readImage(w.base.blob);
+        state.srcBlob = w.base.blob; state.srcName = w.base.name;
+        $('fname').textContent = `${w.base.name} · ${state.src.w}×${state.src.h}px`;
+      } else {
+        state.src = C.sampleImage(); state.srcBlob = null;
+        $('fname').textContent = '예시 도트(16×16, 8배 확대본)를 쓰는 중';
+      }
+      $('auto').checked = w.auto !== false;
+      $('dot').value = w.dot || 1;
+      state.regions = [];
+      for (const s of w.regions || []) {
+        let layerSrc = null, layerErr = '';
+        if (s.layerBlob) {
+          try { layerSrc = await readImage(s.layerBlob); } catch (e) { layerErr = '저장된 레이어를 읽지 못했어요'; }
+        }
+        state.regions.push({
+          id: uid++, name: s.name, x0: s.x0, y0: s.y0, x1: s.x1, y1: s.y1, kind: s.kind === 'text' ? 'text' : 'layer',
+          layerSrc, layerBlob: s.layerBlob || null, layerName: s.layerName || '', layer: s.layerGrid || null, layerErr,
+          content: s.content || '', html: !!s.html, open: !!s.open
+        });
+      }
+      state.sel = Math.min(Number.isInteger(w.sel) ? w.sel : -1, state.regions.length - 1);
+      recompute();
+      if (state.regions.length) say(`저장해 둔 작업을 불러왔어요 (영역 ${state.regions.length}개).`);
+    } catch (e) {
+      sample();
+    }
+    restoring = false;
+  }
 
   function opts() {
     return {
@@ -86,6 +182,7 @@
     try {
       const s = await readImage(file);
       state.src = s;
+      state.srcBlob = file; state.srcName = name || file.name || '붙여넣은 이미지';
       state.regions = []; state.sel = -1;
       $('fname').textContent = `${name || file.name || '붙여넣은 이미지'} · ${s.w}×${s.h}px`;
       $('auto').checked = true;
@@ -141,6 +238,7 @@
   function render() {
     const o = opts();
     saveOpts(o);
+    persist();
     if (!state.g) return;
     const g = state.g;
     const r = C.build(g, o, state.regions);
@@ -238,7 +336,7 @@
   /* ---------- 영역 목록·편집 ---------- */
   function addRegion(x0, y0, x1, y1) {
     const n = state.regions.length + 1;
-    state.regions.push({ id: uid++, name: `영역 ${n} 표시 / 숨기기`, x0, y0, x1, y1, kind: 'layer', layerSrc: null, layerName: '', layer: null, layerErr: '', content: '', html: false, open: false });
+    state.regions.push({ id: uid++, name: `영역 ${n} 표시 / 숨기기`, x0, y0, x1, y1, kind: 'layer', layerSrc: null, layerBlob: null, layerName: '', layer: null, layerErr: '', content: '', html: false, open: false });
     select(state.regions.length - 1);
     render();
   }
@@ -246,6 +344,7 @@
   function select(i) {
     state.sel = i;
     renderList(); fillEditor(); drawBoxes();
+    persist();
   }
 
   function renderList() {
@@ -311,6 +410,7 @@
     if (!r) return;
     try {
       r.layerSrc = await readImage(file);
+      r.layerBlob = file;
       r.layerName = `${file.name || '붙여넣은 이미지'} · ${r.layerSrc.w}×${r.layerSrc.h}px`;
       r.kind = 'layer';
       reduceLayer(r, opts());
@@ -339,10 +439,12 @@
   /* ---------- 예시 ---------- */
   function sample() {
     state.src = C.sampleImage();
+    state.srcBlob = null; state.srcName = '';
+    state.sel = -1;
     $('fname').textContent = '예시 도트(16×16, 8배 확대본)를 쓰는 중';
     state.regions = [{
       id: uid++, name: '눈 감기 / 뜨기', x0: 4, y0: 4, x1: 12, y1: 7, kind: 'layer',
-      layerSrc: null, layerName: '예시 레이어 (눈 감기)', layer: C.sampleLayer(), layerErr: '', content: '', html: false, open: false
+      layerSrc: null, layerBlob: null, layerName: '예시 레이어 (눈 감기)', layer: C.sampleLayer(), layerErr: '', content: '', html: false, open: false
     }];
     recompute();
   }
@@ -393,6 +495,12 @@
     $('code').value = state.code;
     say(await copy(state.code) ? `복사했어요 (${state.code.length.toLocaleString()}자). 아카 HTML 편집 모드에 붙여 넣으세요.` : '복사가 막혔어요. 코드 칸을 직접 선택해 복사하세요.');
   });
+  $('resetBtn').addEventListener('click', () => {
+    if (!confirm('지금 작업(바탕 이미지와 영역)을 지우고 예시로 되돌릴까요?')) return;
+    work.clear().catch(() => {});
+    sample();
+    say('예시로 되돌렸어요.');
+  });
   $('saveBtn').addEventListener('click', () => { if (state.code) download(state.code, 'arca-dot.txt'); });
   $('testBtn').addEventListener('click', async () => {
     const t = C.testCode(opts());
@@ -403,5 +511,5 @@
   });
 
   loadOpts();
-  sample();
+  restore();
 })();

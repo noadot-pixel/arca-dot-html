@@ -346,10 +346,9 @@
     const g = state.g;
     const ok = usable();
     const cov = C.coverage(ok, g.W, g.H);
-    state.layers.forEach(l => { l.cov = null; });
-    ok.forEach((l, i) => { l.cov = cov[i]; });
-
     const r = C.build(g, o, ok);
+    state.layers.forEach(l => { l.cov = null; l.stuck = 0; });
+    ok.forEach((l, i) => { l.cov = cov[i]; l.stuck = r.stuck[i]; });
     state.code = r.html;
     $('code').value = r.html;
     if (state.view === 'edit') {
@@ -374,8 +373,9 @@
   /** 레이어 상태 한 줄 */
   function layerStatus(l) {
     if (l.err) return { t: l.err, bad: true };
-    const size = `${l.grid.W}×${l.grid.H}칸${l.open ? ' · 펼침' : ''}`;
+    const size = `${l.grid.W}×${l.grid.H}칸${l.open ? ' · 처음에 보임' : ''}`;
     if (!l.cov) return { t: size };
+    if (l.stuck && l.cov.free) return { t: `${size} · 투명 바탕 위 ${l.stuck}칸은 숨겨지지 않음`, warn: true };
     if (l.cov.free === 0) return { t: '누를 수 없음 · 앞 레이어에 완전히 가려짐', bad: true };
     if (l.cov.free < l.cov.total) return { t: `${size} · 누를 수 있는 칸 ${l.cov.free}/${l.cov.total}`, warn: true };
     return { t: size };
@@ -637,7 +637,7 @@
     if (!state.layers.length) return;
     state.layers.forEach(l => { l.open = open; });
     fillProps(); render();
-    say(open ? '모든 레이어가 펼친 상태로 시작해요. 눌러 보기에서 확인해 보세요.' : '모든 레이어가 접힌 상태로 시작해요.');
+    say(open ? '모든 레이어가 처음부터 보여요. 누르면 숨겨져요. 눌러 보기에서 확인해 보세요.' : '모든 레이어가 처음엔 숨어 있어요. 누르면 나타나요.');
   };
   $('openAll').addEventListener('click', () => setAllOpen(true));
   $('closeAll').addEventListener('click', () => setAllOpen(false));
@@ -672,7 +672,7 @@
     const t = C.testCode(opts());
     $('code').value = t;
     say(await copy(t)
-      ? '테스트 코드를 복사했어요. 아카에 올려서 A~E가 되는지 확인하세요. (다시 이미지 코드를 보려면 설정을 아무거나 바꾸세요)'
+      ? '테스트 코드를 복사했어요. 아카에 글을 올린 뒤(작성 화면 말고 올라간 글에서) A~E가 되는지 확인하세요. (다시 이미지 코드를 보려면 설정을 아무거나 바꾸세요)'
       : '테스트 코드를 코드 칸에 넣었어요. 직접 복사하세요.');
   });
 

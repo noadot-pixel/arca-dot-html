@@ -46,21 +46,25 @@ h2 { font-size: 20px; margin: 0 }
 .pal i { width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--line) }
 .pal span { font-size: 13px; color: var(--mut); align-self: center }
 
-/* 영역 지정 덧판 */
-.ov { position: absolute; inset: 0; cursor: crosshair; touch-action: none; z-index: 1 }
-.rg { position: absolute; border: 2px solid rgba(255, 255, 255, .9); outline: 1px solid rgba(0, 0, 0, .6); background: rgba(255, 61, 127, .14); pointer-events: none }
-.rg.sel { border-color: var(--acc); background: rgba(255, 61, 127, .28) }
-.rg.drag { border-style: dashed }
-.rg span { position: absolute; left: 2px; top: 2px; font: 600 11px/1 "Noto Sans KR", sans-serif; color: #fff; background: rgba(0, 0, 0, .65); padding: 2px 4px; border-radius: 3px }
+/* 배치 화면 덧판 */
+.ov { position: absolute; left: 0; top: 0; width: 100%; cursor: default; touch-action: none; z-index: 1 }
+.lyr { position: absolute; cursor: grab; outline: 1px dashed rgba(255, 255, 255, .55); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35) }
+.lyr img { display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none }
+.lyr.off { outline-style: dotted; background: rgba(255, 255, 255, .06) }
+.lyr.sel { outline: 2px solid var(--acc); outline-offset: 0; z-index: 2 }
+/* 완전히 가려진 레이어: 앞 레이어 밑에 묻히지 않게 맨 위에 빗금 상자로 */
+.lyr.bad { outline: 2px dashed #ff4d4d; background: repeating-linear-gradient(45deg, rgba(255, 77, 77, .35) 0 4px, transparent 0 8px); z-index: 3 }
+.lyr.bad img { opacity: 0 }
+.ov.dragging, .ov.dragging .lyr { cursor: grabbing }
+.lyr span { position: absolute; left: 0; bottom: 100%; margin-bottom: 3px; font: 600 11px/1.2 "Noto Sans KR", sans-serif; color: #fff; background: rgba(0, 0, 0, .75); padding: 2px 5px; border-radius: 3px; white-space: nowrap; pointer-events: none }
+.lyr.bad span { background: #c92a2a }
 
 /* ---------- 입력 ---------- */
 .drop { display: block; border: 2px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s }
 .drop:hover, .drop.on { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 7%, transparent) }
 .drop strong { display: block; font-size: 17px }
 .drop small { color: var(--mut) }
-.drop.mini { padding: 12px }
-.drop.mini strong { font-size: 15px }
-#fname, #rFname { display: block; margin-top: 6px; font-size: 14px; color: var(--acc); overflow-wrap: anywhere }
+#fname { display: block; margin-top: 6px; font-size: 14px; color: var(--acc); overflow-wrap: anywhere }
 
 .f { margin-top: 16px }
 .f > label, .f > .lb { display: block; font-weight: 500; font-size: 15px; margin-bottom: 6px }
@@ -88,15 +92,34 @@ label.color, .row > label:not(.chk) { display: inline-flex; align-items: center;
 .seg label:has(input:checked) { background: var(--ink); color: var(--bg) }
 .seg label:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: -3px }
 
-/* ---------- 영역 목록 ---------- */
-.rlist { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px }
-.rlist button { width: 100%; text-align: left; display: flex; gap: 10px; align-items: center; padding: 0 12px }
-.rlist button.sel { border-color: var(--acc); box-shadow: inset 3px 0 0 var(--acc) }
-.rlist .n { font-variant-numeric: tabular-nums; color: var(--acc); font-weight: 700 }
-.rlist .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.rlist .m { font-size: 13px; color: var(--mut); font-variant-numeric: tabular-nums }
-.rlist .warn { color: var(--acc) }
-#red { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 2px }
+/* ---------- 레이어 목록 ---------- */
+.card.on { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 5%, var(--card)) }
+.layers { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
+.ly { display: flex; align-items: stretch; border-top: 1px solid var(--line) }
+.ly:first-child { border-top: 0 }
+.ly.sel { background: color-mix(in srgb, var(--acc) 12%, transparent) }
+.ly .eye { flex: 0 0 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 0; padding: 0; background: none; color: var(--mut) }
+.ly .eye[aria-pressed=true] { color: var(--ink) }
+.ly .pick { flex: 1; display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 0; border: 0; border-radius: 0; background: none; text-align: left; min-height: 52px; font-weight: 400 }
+.ly .th { flex: 0 0 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 4px; border: 1px solid var(--line);
+  background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 0 0/8px 8px }
+.ly .th img { width: 36px; height: 36px; object-fit: contain; image-rendering: pixelated }
+.ly .tx { display: grid; min-width: 0 }
+.ly .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500 }
+.ly .m { font-size: 13px; color: var(--mut); font-variant-numeric: tabular-nums }
+.ly.base { background: color-mix(in srgb, var(--ink) 4%, transparent) }
+.ly.base .t { color: var(--mut) }
+.bad, .ly .m.bad { color: #e03131 }
+.ly .m.warn { color: #d9480f }
+.order { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px }
+.order button { padding: 0 6px; font-size: 14px }
+#lprops { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 2px }
+.mut { color: var(--mut); font-weight: 400 }
+.tips { margin: 8px 0 0; padding-left: 1.2em; font-size: 14px; color: var(--mut); display: grid; gap: 4px }
+.tips b { color: var(--ink); font-weight: 500 }
+label.btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; font-size: 15px; font-weight: 500; cursor: pointer; border: 1px solid var(--line) }
+label.btn.pri { background: var(--acc); border-color: var(--acc); color: #fff }
+input:disabled { opacity: .5 }
 .more { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px }
 .more summary { cursor: pointer; font-weight: 500; font-size: 15px; min-height: 32px }
 
@@ -111,7 +134,6 @@ button.pri { background: var(--acc); border-color: var(--acc); color: #fff }
 button.danger { color: var(--acc) }
 button:active { transform: translateY(1px) }
 textarea { width: 100%; height: 220px; resize: vertical; font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); overflow-wrap: anywhere }
-textarea.short { height: 110px; font: 15px/1.55 "Noto Sans KR", system-ui, sans-serif }
 #msg { min-height: 1.5em; font-size: 14px; color: var(--acc); margin: 8px 0 0 }
 .how { margin-top: 20px; font-size: 15px; color: var(--mut) }
 .how ol { margin: 6px 0 0; padding-left: 1.3em }

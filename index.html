@@ -13,16 +13,16 @@
 <body>
 <div class="band">
   <h1>도트 일러스트 → <b>아카 본문 HTML</b></h1>
-  <p class="sub">이미지를 올리면 색을 칸 단위 코드로 바꿔서, 이미지 업로드 없이 인라인 style만으로 그려지는 HTML을 만듭니다. 그림의 원하는 자리를 누르면 겹침 레이어나 글이 나타나는 <b>표시/숨기기 영역</b>도 붙일 수 있어요.</p>
+  <p class="sub">바탕 도트 그림 위에 이미지를 <b>레이어</b>로 얹고, 그 자리를 누르면 레이어가 나타났다 사라지는 HTML을 만듭니다. 이미지 업로드 없이 인라인 style과 &lt;details&gt;만 써요.</p>
 
   <div class="grid">
-    <div class="card">
+    <div class="card canvas-card">
       <div class="bar small">
         <div class="seg" role="radiogroup" aria-label="미리보기 모드">
-          <label><input type="radio" name="view" value="edit" checked> 영역 지정</label>
+          <label><input type="radio" name="view" value="edit" checked> 배치</label>
           <label><input type="radio" name="view" value="test"> 눌러 보기</label>
         </div>
-        <span class="hint" id="viewHint">그림 위를 끌어서 누를 영역을 만드세요.</span>
+        <span class="hint" id="viewHint"></span>
       </div>
       <div class="stage"><div id="pv"></div></div>
       <div class="stats" id="stats"></div>
@@ -31,8 +31,70 @@
 
     <div class="side">
       <div class="card">
+        <div class="bar small">
+          <h2>레이어</h2>
+          <label class="btn pri" for="lfile">+ 레이어 추가</label>
+          <input type="file" id="lfile" accept="image/*" multiple hidden>
+        </div>
+
+        <ol class="layers" id="layers" aria-label="레이어 목록 (위가 앞)"></ol>
+        <p class="hint" id="lempty">레이어 이미지를 올리면 이미지 크기만큼의 누르는 자리가 생겨요. 이 패널에 끌어다 놓아도 돼요.</p>
+
+        <div id="lprops" hidden>
+          <div class="order" role="group" aria-label="레이어 순서">
+            <button type="button" data-ord="front" title="맨 앞으로">맨 앞</button>
+            <button type="button" data-ord="up" title="한 칸 앞으로">앞으로</button>
+            <button type="button" data-ord="down" title="한 칸 뒤로">뒤로</button>
+            <button type="button" data-ord="back" title="맨 뒤로 (바탕 바로 위)">맨 뒤</button>
+          </div>
+          <div class="f">
+            <label for="lName">이름 (누르는 자리의 설명으로 들어가요)</label>
+            <input type="text" id="lName" maxlength="80">
+          </div>
+          <div class="f">
+            <span class="lb">위치 <small class="mut" id="lSize"></small></span>
+            <div class="row xywh">
+              <label>X <input type="number" id="lX" min="0"></label>
+              <label>Y <input type="number" id="lY" min="0"></label>
+            </div>
+            <p class="hint">미리보기에서 끌거나 방향키로 1칸, Shift+방향키로 5칸씩 옮겨요.</p>
+          </div>
+          <div class="f">
+            <label for="lDot">도트 한 칸 크기 (px)</label>
+            <div class="row">
+              <input type="number" id="lDot" min="1" max="256">
+              <label class="chk"><input type="checkbox" id="lAuto"> 자동</label>
+              <label class="chk"><input type="checkbox" id="lTrim"> 투명 여백 잘라내기</label>
+            </div>
+          </div>
+          <div class="f row between">
+            <label class="chk"><input type="checkbox" id="lOpen"> 처음부터 펼쳐 두기</label>
+            <button type="button" id="lDel" class="danger">레이어 삭제</button>
+          </div>
+        </div>
+
+        <details class="more" open>
+          <summary>누르는 자리가 겹치면?</summary>
+          <ul class="tips">
+            <li>레이어의 <b>누르는 자리 = 레이어 이미지 크기</b>예요. 투명 여백을 잘라내면 그림이 있는 만큼만 남아요.</li>
+            <li>목록에서 <b>위에 있을수록 앞</b>이에요. 앞 레이어는 그림도, 누르는 자리도 뒤 레이어보다 위에 놓여요. 맨 아래는 늘 바탕이에요.</li>
+            <li>뒤 레이어가 앞 레이어 자리 안에 <b>완전히 들어가면 누를 방법이 없어요</b>. 목록에 <span class="bad">누를 수 없음</span>이 뜨면 위치를 옮기거나 순서를 바꾸세요.</li>
+            <li>일부만 겹치면 안 가려진 칸만 누를 수 있어요. 목록에 누를 수 있는 칸 수가 나와요.</li>
+            <li>레이어는 바탕보다 클 수 없고, 바탕 밖으로 나갈 수 없어요.</li>
+          </ul>
+        </details>
+        <details class="more">
+          <summary>누르는 자리 표시</summary>
+          <div class="f">
+            <label class="chk"><input type="checkbox" id="hint"> 결과 코드에서 누를 자리를 점선으로 표시</label>
+            <div class="row"><label class="color">점선 색 <input type="color" id="hintColor" value="#ffffff"></label></div>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
         <label class="drop" id="drop" for="file">
-          <strong>도트 이미지 올리기</strong>
+          <strong>바탕 이미지 올리기</strong>
           <small>클릭, 끌어다 놓기, 또는 Ctrl+V 붙여넣기 · PNG 권장</small>
           <span id="fname">예시 도트(16×16, 8배 확대본)를 쓰는 중</span>
         </label>
@@ -69,71 +131,6 @@
           <div class="row"><input type="range" id="alpha" min="1" max="255" value="128"></div>
         </div>
       </div>
-
-      <div class="card">
-        <div class="bar small">
-          <h2>표시/숨기기 영역</h2>
-          <span class="hint" id="rcount">0개</span>
-        </div>
-        <ol class="rlist" id="rlist"></ol>
-        <p class="hint" id="rempty">미리보기에서 그림 위를 끌면 영역이 생겨요. 영역을 누르면 그 위에 <b>레이어</b>(같은 크기의 투명 PNG)가 겹치거나 <b>글 상자</b>가 나와요.</p>
-
-        <div id="red" hidden>
-          <div class="f">
-            <label for="rName">이름 (눌렀을 때 읽히는 설명)</label>
-            <input type="text" id="rName" maxlength="80">
-          </div>
-          <div class="f">
-            <span class="lb">위치 (칸)</span>
-            <div class="row xywh">
-              <label>X <input type="number" id="rX" min="0"></label>
-              <label>Y <input type="number" id="rY" min="0"></label>
-              <label>너비 <input type="number" id="rW" min="1"></label>
-              <label>높이 <input type="number" id="rH" min="1"></label>
-            </div>
-          </div>
-          <div class="f">
-            <span class="lb">누르면 나오는 것</span>
-            <div class="seg">
-              <label><input type="radio" name="rKind" value="layer"> 겹침 레이어</label>
-              <label><input type="radio" name="rKind" value="text"> 글 상자</label>
-            </div>
-          </div>
-          <div class="f" id="rLayerBox">
-            <label class="drop mini" for="rFile">
-              <strong>레이어 이미지 올리기</strong>
-              <small>바탕과 같은 크기의 투명 PNG · 투명한 곳은 바탕이 그대로 보여요</small>
-              <span id="rFname">아직 없음</span>
-            </label>
-            <input type="file" id="rFile" accept="image/*" hidden>
-          </div>
-          <div class="f" id="rTextBox">
-            <label for="rContent">글 내용</label>
-            <textarea id="rContent" class="short" spellcheck="false"></textarea>
-            <label class="chk"><input type="checkbox" id="rHtml"> HTML로 넣기 (태그를 그대로 씀)</label>
-          </div>
-          <div class="f row between">
-            <label class="chk"><input type="checkbox" id="rOpen"> 처음부터 펼쳐 두기</label>
-            <button type="button" id="rDel" class="danger">영역 삭제</button>
-          </div>
-        </div>
-
-        <details class="more">
-          <summary>영역 공통 설정</summary>
-          <div class="f">
-            <label class="chk"><input type="checkbox" id="hint"> 누를 자리를 점선으로 표시</label>
-            <div class="row"><label class="color">점선 색 <input type="color" id="hintColor" value="#ffffff"></label></div>
-          </div>
-          <div class="f">
-            <span class="lb">글 상자 모양</span>
-            <div class="row">
-              <label class="color">배경 <input type="color" id="boxBg" value="#18171c"></label>
-              <label class="color">글자 <input type="color" id="boxFg" value="#ffffff"></label>
-              <label>글자 크기 <input type="number" id="boxFont" min="8" max="40" value="15"></label>
-            </div>
-          </div>
-        </details>
-      </div>
     </div>
   </div>
 
@@ -152,11 +149,11 @@
     <div class="how">
       <b>사용법</b>
       <ol>
-        <li>아카 글쓰기 편집기에서 <b>HTML 편집</b> 모드로 바꾼 뒤 복사한 코드를 붙여 넣습니다.</li>
-        <li>표시/숨기기: 미리보기를 <b>영역 지정</b>으로 두고 그림 위를 끌어 사각형을 만든 뒤, 레이어 이미지(옷, 표정 등 겹칠 부분만 그린 같은 크기 PNG)를 올리거나 글을 적습니다. <b>눌러 보기</b>로 바꾸면 실제처럼 눌러 볼 수 있어요.</li>
-        <li>작업(바탕 이미지, 영역, 레이어)은 이 브라우저에 자동 저장돼서 새로고침해도 남아 있어요. 처음부터 하려면 <b>예시로 초기화</b>를 누르세요.</li>
-        <li>아카 서식이 바뀐 것 같으면 <b>서식 테스트 코드</b>로 A~D가 아직 되는지 다시 확인할 수 있어요.</li>
-        <li>코드가 너무 길면 그라디언트 방식, 같은 줄 합치기, 또는 색 수가 적은 원본을 쓰면 짧아집니다.</li>
+        <li><b>바탕 이미지</b>를 올립니다. 바탕은 늘 맨 뒤에 깔려요.</li>
+        <li><b>+ 레이어 추가</b>로 겹칠 이미지(옷, 표정 등)를 올리고, <b>배치</b> 화면에서 끌어서 자리를 잡습니다. 바탕과 같은 크기로 그린 레이어는 그림이 있는 자리에 바로 놓여요.</li>
+        <li><b>눌러 보기</b>로 바꿔 아카에서처럼 눌러 보고, <b>코드 복사</b> 후 아카 글쓰기의 <b>HTML 편집</b> 모드에 붙여 넣습니다.</li>
+        <li>작업은 이 브라우저에 자동 저장돼서 새로고침해도 남아요. 처음부터 하려면 <b>예시로 초기화</b>를 누르세요.</li>
+        <li>아카 서식이 바뀐 것 같으면 <b>서식 테스트 코드</b>로 A~D가 아직 되는지 확인할 수 있어요.</li>
       </ol>
     </div>
   </div>

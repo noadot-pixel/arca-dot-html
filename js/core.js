@@ -109,90 +109,122 @@
     return `<div style="white-space:nowrap">${cells.join('')}</div>`;
   }
 
+  /* ---------- 레이어 격자 다루기 ---------- */
+
+  /** 그림이 있는(불투명) 칸을 감싸는 상자 {x, y, w, h}. 다 투명하면 null */
+  function trimBox(L) {
+    let x0 = L.W, y0 = L.H, x1 = -1, y1 = -1;
+    for (let y = 0; y < L.H; y++)
+      for (let x = 0; x < L.W; x++)
+        if (L.px[y * L.W + x] >= 0) {
+          if (x < x0) x0 = x; if (x > x1) x1 = x;
+          if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+    return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  }
+
+  /** 격자의 일부 {x, y, w, h}를 잘라 새 격자로 */
+  function crop(L, b) {
+    const px = new Int32Array(b.w * b.h);
+    for (let y = 0; y < b.h; y++)
+      for (let x = 0; x < b.w; x++) px[y * b.w + x] = L.px[(b.y + y) * L.W + b.x + x];
+    return { W: b.w, H: b.h, px };
+  }
+
+  /**
+   * 레이어마다 "실제로 누를 수 있는 칸 수"를 센다.
+   * 누르는 자리(summary)는 뒤에 오는 레이어(=앞 레이어)가 위에 놓이므로
+   * 앞 레이어 상자에 덮인 칸은 뒤 레이어를 누를 수 없다.
+   * layers: 뒤→앞 순서 [{ x, y, grid:{W,H} }], 반환: [{ total, free }]
+   */
+  function coverage(layers, W, H) {
+    const mask = new Uint8Array(W * H);
+    const out = new Array(layers.length);
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i];
+      const x0 = Math.max(0, l.x), y0 = Math.max(0, l.y);
+      const x1 = Math.min(W, l.x + l.grid.W), y1 = Math.min(H, l.y + l.grid.H);
+      let total = 0, free = 0;
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          total++;
+          if (!mask[y * W + x]) { free++; mask[y * W + x] = 1; }
+        }
+      out[i] = { total, free };
+    }
+    return out;
+  }
+
   /* ---------- 눌러서 표시/숨기기 (details) ----------
    *
    * 원리 (원문 게시글과 같은 구조):
-   *  - 바탕 그림 아래에 높이 0짜리 래퍼를 영역마다 하나씩 쌓는다 (위아래 padding GAP%).
-   *  - 래퍼 안 summary는 투명한 inline-block. margin-top:-A%로 그림 위 사각형까지 끌어올리고
-   *    margin-bottom:+A%로 상쇄해서 줄 높이는 사각형 높이만큼만 차지한다.
-   *  - 펼친 내용(겹침 레이어·글 상자)은 다시 음수 margin-top으로 그림 위 제자리로 올린다.
-   *  - inline-block은 블록 배경보다 나중에 칠해지므로 투명 summary가 늘 레이어 위에 있어서
+   *  - 바탕 그림 아래에 높이 0짜리 래퍼를 레이어마다 하나씩 쌓는다 (위아래 padding GAP%).
+   *  - 래퍼 안 summary는 투명한 inline-block. margin-top:-A%로 그림 위 레이어 자리까지 끌어올리고
+   *    margin-bottom:+A%로 상쇄해서 줄 높이는 레이어 높이만큼만 차지한다.
+   *  - 펼친 레이어 그림은 다시 음수 margin-top으로 그림 위 제자리로 올린다.
+   *  - inline-block은 블록 배경보다 나중에 칠해지므로 투명 summary가 늘 레이어 그림 위에 있어서
    *    같은 자리를 다시 누르면 닫힌다. 그래서 레이어 안에는 inline-block(블록 방식 칸)을 쓰면 안 되고
    *    항상 그라디언트 줄로 그린다.
+   *  - 나중에 나오는 레이어가 그림도, 누르는 자리도 위에 온다 → 배열 순서 = 뒤에서 앞으로.
    */
   const GAP = 0.25;
   const WRAP_STYLE = `display:block;box-sizing:content-box;width:100%;height:0;margin:0;padding:${GAP}% 0;border:0;font-size:0;line-height:0;text-align:left`;
 
-  /** 영역 좌표를 격자 안으로 맞춤. x1·y1은 끝(포함 안 함). 비면 null */
-  function clampRegion(r, W, H) {
-    const x0 = Math.max(0, Math.min(W - 1, Math.floor(r.x0)));
-    const y0 = Math.max(0, Math.min(H - 1, Math.floor(r.y0)));
-    const x1 = Math.max(x0 + 1, Math.min(W, Math.floor(r.x1)));
-    const y1 = Math.max(y0 + 1, Math.min(H, Math.floor(r.y1)));
-    if (!Number.isFinite(x0 + y0 + x1 + y1)) return null;
-    return { ...r, x0, y0, x1, y1 };
+  /** 바탕 너비 W 안 x 위치에 놓인 레이어의 한 줄(ly) 색 구간 */
+  function placedRuns(L, x, W, ly) {
+    const runs = [];
+    const push = (c, n) => {
+      if (n <= 0) return;
+      const last = runs[runs.length - 1];
+      if (last && last[0] === c) last[1] += n; else runs.push([c, n]);
+    };
+    push(-1, x);
+    for (const [c, n] of rowRuns(L.px, L.W, ly)) push(c, n);
+    push(-1, W - x - L.W);
+    return runs;
   }
 
-  /** 레이어 격자에서 그릴 게 있는 줄 범위 [top, bottom). 다 투명하면 null */
-  function opaqueRows(L) {
-    let top = -1, bottom = -1;
-    for (let y = 0; y < L.H; y++) {
-      for (let x = 0; x < L.W; x++) if (L.px[y * L.W + x] >= 0) { if (top < 0) top = y; bottom = y + 1; break; }
-    }
-    return top < 0 ? null : [top, bottom];
-  }
-
-  /** 레이어(겹침 그림)를 그라디언트 줄로. 결과 높이 합 = (bottom-top)/W*100% */
-  function layerRows(L, top, bottom, merge) {
-    const out = [];
-    let y = top;
-    while (y < bottom) {
-      let h = 1;
-      if (merge) while (y + h < bottom && sameRow(L.px, L.W, y, y + h)) h++;
-      out.push(rowHTML(rowRuns(L.px, L.W, y), h, L.W, 'grad'));
-      y += h;
-    }
-    return out.join('');
-  }
-
-  /** 펼친 내용. contentTop = 내용 블록이 놓이는 원래 위치(%) */
-  function contentHTML(r, W, contentTop, o) {
-    if (r.kind === 'layer') {
-      if (!r.layer || r.layer.W !== W) return '';
-      const span = opaqueRows(r.layer);
-      if (!span) return '';
-      const mt = num(contentTop - span[0] / W * 100);
-      return `<div style="display:block;margin:-${mt}% 0 0;padding:0;border:0">${layerRows(r.layer, span[0], span[1], o.merge)}</div>`;
-    }
-    // 글 상자: 사각형 바로 아래에 겹쳐서 띄움 (그림 밖으로 넘치면 아래 본문 위로 겹친다)
-    const raw = r.content || '';
-    const inner = r.html ? raw : esc(raw).replace(/\r?\n/g, '<br>');
-    const fs = Math.max(8, Math.min(40, +o.boxFont || 15));
-    const mt = num(contentTop - r.y1 / W * 100);
-    const left = Math.min(r.x0 / W * 100, 60);
-    return `<div style="display:block;box-sizing:border-box;width:${num(Math.max((r.x1 - r.x0) / W * 100, 40))}%;margin:-${mt}% 0 0 ${num(left)}%;padding:10px 12px;border:0;font-size:${fs}px;line-height:1.6;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;background:${o.boxBg};color:${o.boxFg}">${inner || ' '}</div>`;
-  }
-
-  /** 영역 하나 → 래퍼 HTML. i = 몇 번째 영역인지 (위치 계산용) */
-  function regionHTML(r, i, W, H, o) {
+  /** 레이어 하나 → 래퍼 HTML. i = 몇 번째 레이어인지 (위치 계산용) */
+  function layerHTML(l, i, W, H, o) {
+    const L = l.grid;
     const imgH = H / W * 100;
     const start = imgH + i * GAP * 2 + GAP;          // 이 래퍼의 내용이 시작하는 위치
-    const top = r.y0 / W * 100;
-    const h = (r.y1 - r.y0) / W * 100;
-    const A = num(start - top);
+    const h = L.H / W * 100;
+    const A = num(start - l.y / W * 100);
     const hint = o.hint ? `;outline:2px dashed ${o.hintColor};outline-offset:-2px` : '';
-    const label = esc(r.name || '표시 / 숨기기');
-    return `<div style="${WRAP_STYLE}"><details${r.open ? ' open' : ''}>` +
-      `<summary style="display:inline-block;vertical-align:top;box-sizing:content-box;width:${pct(r.x1 - r.x0, W)}%;height:0;margin:-${A}% 0 ${A}% ${pct(r.x0, W)}%;padding:${num(h)}% 0 0;border:0;background:transparent;font-size:0;line-height:0;cursor:pointer;list-style:none${hint}">${label}</summary>` +
-      contentHTML(r, W, start + h, o) + '</details></div>';
+    const label = esc(l.name || '표시 / 숨기기');
+
+    // 펼친 그림: 그릴 게 있는 줄만, 같은 줄은 합쳐서
+    const empty = y => { for (let x = 0; x < L.W; x++) if (L.px[y * L.W + x] >= 0) return false; return true; };
+    let top = 0, bottom = L.H;
+    while (top < bottom && empty(top)) top++;
+    while (bottom > top && empty(bottom - 1)) bottom--;
+    const rows = [];
+    for (let y = top; y < bottom;) {
+      let n = 1;
+      if (o.merge) while (y + n < bottom && sameRow(L.px, L.W, y, y + n)) n++;
+      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, 'grad'));
+      y += n;
+    }
+    const body = rows.length
+      ? `<div style="display:block;margin:-${num(start + h - (l.y + top) / W * 100)}% 0 0;padding:0;border:0">${rows.join('')}</div>`
+      : '';
+
+    return `<div style="${WRAP_STYLE}"><details${l.open ? ' open' : ''}>` +
+      `<summary style="display:inline-block;vertical-align:top;box-sizing:content-box;width:${pct(L.W, W)}%;height:0;margin:-${A}% 0 ${A}% ${pct(l.x, W)}%;padding:${num(h)}% 0 0;border:0;background:transparent;font-size:0;line-height:0;cursor:pointer;list-style:none${hint}">${label}</summary>` +
+      body + '</details></div>';
   }
+
+  /** 레이어가 바탕 안에 온전히 들어가는지 */
+  const fits = (l, W, H) => l.grid && l.grid.W >= 1 && l.grid.H >= 1 &&
+    l.x >= 0 && l.y >= 0 && l.x + l.grid.W <= W && l.y + l.grid.H <= H;
 
   /**
    * 격자 → 아카용 HTML
-   * o: { mode:'grad'|'block', maxw, merge, hint, hintColor, boxBg, boxFg, boxFont }
-   * regions: [{ name, x0, y0, x1, y1, kind:'layer'|'text', layer:{W,H,px}, content, html, open }]
+   * o: { mode:'grad'|'block', maxw, merge, hint, hintColor }
+   * layers: 뒤→앞 순서 [{ name, x, y, grid:{W,H,px}, open }]  (바탕 밖으로 나가는 레이어는 빠진다)
    */
-  function build(g, o, regions) {
+  function build(g, o, layers) {
     const { W, H, px } = g;
     const parts = [`<div style="width:100%;max-width:${o.maxw}px;margin:0 auto;padding:0;border:0;font-size:0;line-height:0">`];
     let y = 0, rows = 0, runsTotal = 0;
@@ -203,8 +235,8 @@
       parts.push(rowHTML(runs, h, W, o.mode));
       rows++; runsTotal += runs.length; y += h;
     }
-    const list = (regions || []).map(r => clampRegion(r, W, H)).filter(Boolean);
-    list.forEach((r, i) => parts.push(regionHTML(r, i, W, H, o)));
+    const list = (layers || []).filter(l => fits(l, W, H));
+    list.forEach((l, i) => parts.push(layerHTML(l, i, W, H, o)));
     parts.push('</div>');
     return { html: parts.join(''), rows, runs: runsTotal, details: list.length };
   }
@@ -212,15 +244,16 @@
   /** 아카 서식이 바뀌었는지 확인하는 작은 테스트 코드 */
   function testCode(o) {
     const g = { W: 4, H: 2, px: new Int32Array([0xff3d7f, 0xff3d7f, 0x2a1a4a, -1, 0x3a8dde, -1, 0xffd23f, 0xffd23f]) };
-    const layer = { W: 4, H: 2, px: new Int32Array([-1, -1, -1, 0x22cc88, -1, 0x22cc88, -1, -1]) };
     const base = { ...o, maxw: 160, merge: true, hint: true };
     const label = t => `<p><strong>${t}</strong></p>`;
+    const green = { W: 2, H: 1, px: new Int32Array([0x22cc88, 0x22cc88]) };
+    const white = { W: 1, H: 1, px: new Int32Array([0xffffff]) };
     return label('A. 블록 방식: 아래에 색 칸이 보이면 정상') + build(g, { ...base, mode: 'block' }).html +
       '<p><br></p>' + label('B. 그라디언트 방식: 아래에 색 칸이 보이면 정상') + build(g, { ...base, mode: 'grad' }).html +
-      '<p><br></p>' + label('C. 레이어: 오른쪽 아래 노랑 칸을 누를 때마다 초록 칸 두 개가 나타났다 사라지면 정상') +
-      build(g, { ...base, mode: 'grad' }, [{ name: '레이어 테스트', x0: 2, y0: 1, x1: 4, y1: 2, kind: 'layer', layer }]).html +
-      '<p><br></p>' + label('D. 글 상자: 왼쪽 위 분홍 칸을 누르면 글이 나오면 정상') +
-      build(g, { ...base, mode: 'grad' }, [{ name: '글 테스트', x0: 0, y0: 0, x1: 2, y1: 1, kind: 'text', content: '펼치기 성공!' }]).html +
+      '<p><br></p>' + label('C. 레이어: 오른쪽 아래 노랑 칸 두 개를 누를 때마다 초록으로 바뀌었다 돌아오면 정상') +
+      build(g, { ...base, mode: 'grad' }, [{ name: '레이어 테스트', x: 2, y: 1, grid: green }]).html +
+      '<p><br></p>' + label('D. 레이어 순서: 왼쪽 위 칸을 누르면 흰색, 바로 옆 칸을 누르면 초록 두 칸이 나오면 정상 (흰색이 앞)') +
+      build(g, { ...base, mode: 'grad' }, [{ name: '뒤', x: 0, y: 0, grid: green }, { name: '앞', x: 0, y: 0, grid: white }]).html +
       '<p><br></p><p><br></p>';
   }
 
@@ -252,7 +285,7 @@
     return { W, H, px };
   }
 
-  const api = { hex, esc, detectDot, reduce, countColors, clampRegion, build, testCode, sampleImage, sampleLayer };
+  const api = { hex, esc, detectDot, reduce, countColors, trimBox, crop, coverage, fits, build, testCode, sampleImage, sampleLayer };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DotCore = api;
 })(this);

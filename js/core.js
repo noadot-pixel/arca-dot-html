@@ -79,8 +79,13 @@
     return runs;
   }
 
-  /** h줄 높이의 한 줄(같은 줄 합치기 포함)을 HTML로 */
-  function rowHTML(runs, h, W, mode) {
+  /**
+   * h줄 높이의 한 줄(같은 줄 합치기 포함)을 HTML로.
+   * bleed: 그라디언트 줄을 아래로 1px 더 칠하고 그만큼 margin으로 당긴다 (크기는 그대로).
+   *   그라디언트 배경은 위아래 가장자리가 반투명하게 칠해져서 줄 사이로 밑의 그림이 비치는데,
+   *   다음 줄이 이 1px 위를 덮으므로 틈이 사라진다. 마지막 줄에는 쓰지 않는다.
+   */
+  function rowHTML(runs, h, W, mode, bleed) {
     const ph = pct(h, W);
     if (runs.length === 1 && runs[0][0] < 0) return `<div style="padding:${ph}% 0 0"> </div>`;
     if (mode === 'grad') {
@@ -98,7 +103,9 @@
         });
         bg = `background-image:linear-gradient(90deg,${stops.join(',')})`;
       }
-      return `<div style="padding:${ph}% 0 0;${bg}"> </div>`;
+      return bleed
+        ? `<div style="padding:${ph}% 0 1px;margin-bottom:-1px;${bg}"> </div>`
+        : `<div style="padding:${ph}% 0 0;${bg}"> </div>`;
     }
     let pos = 0;
     const cells = runs.map(([c, n]) => {
@@ -215,31 +222,63 @@
       covered[i] = m;
       if (l.open) each(l, (j, p) => { front[p] = 1; });
     }
+    // 처음 화면 전체 (바탕 + '처음에 보임' 레이어 전부)
+    const final = Int32Array.from(g.px);
+    for (const l of layers) if (l.open) each(l, (j, p, k) => { final[p] = k; });
+
     // 뒤에서 앞으로 쌓으며 내용 계산
     const baked = Int32Array.from(g.px);
     const contents = new Array(n), stuck = new Array(n).fill(0), filled = new Array(n).fill(0);
     const useFill = Number.isInteger(fill) && fill >= 0;
     for (let i = 0; i < n; i++) {
       const l = layers[i], L = l.grid;
-      const px = new Int32Array(L.W * L.H).fill(-1);
-      each(l, (j, p, k) => {
+      if (!l.open) {
+        const px = new Int32Array(L.W * L.H).fill(-1);
+        each(l, (j, p, k) => { if (!covered[i][j]) px[j] = k; });
+        contents[i] = { x: l.x, y: l.y, W: L.W, H: L.H, px };
+        continue;
+      }
+      // 숨기기 덮개: 레이어 칸에서 한 칸씩 넓혀 그린다.
+      // 바탕 줄과 덮개 줄의 칸 경계가 화면 픽셀에 맞춰지며 1px 미만씩 어긋나서
+      // 그 틈으로 미리 그려 둔 레이어 색이 비치는 것을 막는다. 넓힌 칸은 원래 보이던 색 그대로.
+      const x0 = Math.max(0, l.x - 1), y0 = Math.max(0, l.y - 1);
+      const x1 = Math.min(W, l.x + L.W + 1), y1 = Math.min(H, l.y + L.H + 1);
+      const RW = x1 - x0, RH = y1 - y0;
+      const own = new Uint8Array(RW * RH), near = new Uint8Array(RW * RH);
+      each(l, (j, p) => {
+        const gx = p % W - x0, gy = (p / W | 0) - y0;
+        own[gy * RW + gx] = covered[i][j] ? 0 : 1;
         if (covered[i][j]) return;
-        if (!l.open) { px[j] = k; return; }
-        if (baked[p] >= 0) px[j] = baked[p];
-        else if (useFill) { px[j] = fill; filled[i]++; }
-        else stuck[i]++;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = gx + dx, ny = gy + dy;
+            if (nx >= 0 && ny >= 0 && nx < RW && ny < RH) near[ny * RW + nx] = 1;
+          }
       });
-      if (l.open) each(l, (j, p, k) => { baked[p] = k; });
-      contents[i] = { W: L.W, H: L.H, px };
+      const px = new Int32Array(RW * RH).fill(-1);
+      for (let y = 0; y < RH; y++)
+        for (let x = 0; x < RW; x++) {
+          const q = y * RW + x;
+          if (!near[q]) continue;
+          const p = (y0 + y) * W + x0 + x;
+          let v = own[q] ? baked[p] : final[p];   // 레이어 칸은 그 아래 그림, 둘레는 보이던 그대로
+          if (v < 0) {
+            if (useFill) { v = fill; if (own[q]) filled[i]++; }
+            else if (own[q]) stuck[i]++;
+          }
+          px[q] = v;
+        }
+      each(l, (j, p, k) => { baked[p] = k; });
+      contents[i] = { x: x0, y: y0, W: RW, H: RH, px };
     }
     return { baked: { W, H, px: baked }, contents, stuck, filled };
   }
 
-  /** 레이어 하나 → 래퍼 HTML. i = 몇 번째 레이어인지 (위치 계산용), L = 누르면 그릴 내용 */
+  /** 레이어 하나 → 래퍼 HTML. i = 몇 번째 레이어인지 (위치 계산용), L = 누르면 그릴 내용 {x,y,W,H,px} */
   function layerHTML(l, i, W, H, o, L) {
     const imgH = H / W * 100;
     const start = imgH + i * GAP * 2 + GAP;          // 이 래퍼의 내용이 시작하는 위치
-    const h = L.H / W * 100;
+    const h = l.grid.H / W * 100;                    // 누르는 자리 = 레이어 크기
     const A = num(start - l.y / W * 100);
     const hint = o.hint ? `;outline:2px dashed ${o.hintColor};outline-offset:-2px` : '';
     const label = esc(l.name || '표시 / 숨기기');
@@ -253,15 +292,15 @@
     for (let y = top; y < bottom;) {
       let n = 1;
       if (o.merge) while (y + n < bottom && sameRow(L.px, L.W, y, y + n)) n++;
-      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, 'grad'));
+      rows.push(rowHTML(placedRuns(L, L.x, W, y), n, W, 'grad', y + n < bottom));
       y += n;
     }
     const body = rows.length
-      ? `<div style="display:block;margin:-${num(start + h - (l.y + top) / W * 100)}% 0 0;padding:0;border:0">${rows.join('')}</div>`
+      ? `<div style="display:block;margin:-${num(start + h - (L.y + top) / W * 100)}% 0 0;padding:0;border:0">${rows.join('')}</div>`
       : '';
 
     return `<div style="${WRAP_STYLE}"><details>` +
-      `<summary style="display:inline-block;vertical-align:top;box-sizing:content-box;width:${pct(L.W, W)}%;height:0;margin:-${A}% 0 ${A}% ${pct(l.x, W)}%;padding:${num(h)}% 0 0;border:0;background:transparent;font-size:0;line-height:0;cursor:pointer;list-style:none${hint}">${label}</summary>` +
+      `<summary style="display:inline-block;vertical-align:top;box-sizing:content-box;width:${pct(l.grid.W, W)}%;height:0;margin:-${A}% 0 ${A}% ${pct(l.x, W)}%;padding:${num(h)}% 0 0;border:0;background:transparent;font-size:0;line-height:0;cursor:pointer;list-style:none${hint}">${label}</summary>` +
       body + '</details></div>';
   }
 
@@ -285,7 +324,7 @@
       let h = 1;
       if (o.merge) while (y + h < H && sameRow(px, W, y, y + h)) h++;
       const runs = rowRuns(px, W, y);
-      parts.push(rowHTML(runs, h, W, o.mode));
+      parts.push(rowHTML(runs, h, W, o.mode, y + h < H));
       rows++; runsTotal += runs.length; y += h;
     }
     list.forEach((l, i) => parts.push(layerHTML(l, i, W, H, o, p.contents[i])));

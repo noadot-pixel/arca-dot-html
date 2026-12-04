@@ -254,6 +254,8 @@
       build(g, { ...base, mode: 'grad' }, [{ name: '레이어 테스트', x: 2, y: 1, grid: green }]).html +
       '<p><br></p>' + label('D. 레이어 순서: 왼쪽 위 칸을 누르면 흰색, 바로 옆 칸을 누르면 초록 두 칸이 나오면 정상 (흰색이 앞)') +
       build(g, { ...base, mode: 'grad' }, [{ name: '뒤', x: 0, y: 0, grid: green }, { name: '앞', x: 0, y: 0, grid: white }]).html +
+      '<p><br></p>' + label('E. 처음부터 펼침: 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 돌아오면 정상') +
+      build(g, { ...base, mode: 'grad' }, [{ name: '펼침 테스트', x: 2, y: 1, grid: green, open: true }]).html +
       '<p><br></p><p><br></p>';
   }
 

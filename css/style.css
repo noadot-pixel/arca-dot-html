@@ -113,6 +113,9 @@ label.color, .row > label:not(.chk) { display: inline-flex; align-items: center;
 .ly .m.warn { color: #d9480f }
 .order { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px }
 .order button { padding: 0 6px; font-size: 14px }
+.bulk { margin-top: 12px }
+.bulk .lb { display: block; font-weight: 500; font-size: 15px; margin-bottom: 6px }
+.bulk button { padding: 0 14px }
 #lprops { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 2px }
 .mut { color: var(--mut); font-weight: 400 }
 .tips { margin: 8px 0 0; padding-left: 1.2em; font-size: 14px; color: var(--mut); display: grid; gap: 4px }

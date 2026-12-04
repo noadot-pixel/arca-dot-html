@@ -52,13 +52,14 @@
       merge: $('merge').checked,
       mode: document.querySelector('input[name=mode]:checked').value,
       hint: $('hint').checked,
-      hintColor: $('hintColor').value
+      hintColor: $('hintColor').value,
+      openNew: $('openNew').checked
     };
   }
 
   function saveOpts(o) {
-    const { alpha, maxw, merge, mode, hint, hintColor } = o;
-    store.set({ alpha, maxw, merge, mode, hint, hintColor });
+    const { alpha, maxw, merge, mode, hint, hintColor, openNew } = o;
+    store.set({ alpha, maxw, merge, mode, hint, hintColor, openNew });
   }
 
   function loadOpts() {
@@ -69,6 +70,7 @@
     if (s.mode === 'grad' || s.mode === 'block') document.querySelector(`input[name=mode][value=${s.mode}]`).checked = true;
     if (typeof s.hint === 'boolean') $('hint').checked = s.hint;
     if (/^#[0-9a-f]{6}$/i.test(s.hintColor || '')) $('hintColor').value = s.hintColor;
+    if (typeof s.openNew === 'boolean') $('openNew').checked = s.openNew;
   }
 
   /* ---------- 작업 저장 (IndexedDB: 이미지 원본 파일째) ---------- */
@@ -269,7 +271,7 @@
     for (const f of files) {
       let src;
       try { src = await readImage(f); } catch (e) { say(e.message); continue; }
-      const l = newLayer({ name: baseName(f), src, blob: f, fileName: `${f.name || '붙여넣은 이미지'} · ${src.w}×${src.h}px` });
+      const l = newLayer({ name: baseName(f), src, blob: f, fileName: `${f.name || '붙여넣은 이미지'} · ${src.w}×${src.h}px`, open: o.openNew });
       derive(l, o.alpha);
       if (!l.grid) { say(`"${l.name}": ${l.err}`); continue; }
       if (l.err) { sizeAlert(l.name, l.full, l.dot); continue; }
@@ -372,7 +374,7 @@
   /** 레이어 상태 한 줄 */
   function layerStatus(l) {
     if (l.err) return { t: l.err, bad: true };
-    const size = `${l.grid.W}×${l.grid.H}칸`;
+    const size = `${l.grid.W}×${l.grid.H}칸${l.open ? ' · 펼침' : ''}`;
     if (!l.cov) return { t: size };
     if (l.cov.free === 0) return { t: '누를 수 없음 · 앞 레이어에 완전히 가려짐', bad: true };
     if (l.cov.free < l.cov.total) return { t: `${size} · 누를 수 있는 칸 ${l.cov.free}/${l.cov.total}`, warn: true };
@@ -631,6 +633,15 @@
   });
   $('lOpen').addEventListener('change', () => { const l = cur(); if (l) { l.open = $('lOpen').checked; render(); } });
   $('lDel').addEventListener('click', deleteLayer);
+  const setAllOpen = open => {
+    if (!state.layers.length) return;
+    state.layers.forEach(l => { l.open = open; });
+    fillProps(); render();
+    say(open ? '모든 레이어가 펼친 상태로 시작해요. 눌러 보기에서 확인해 보세요.' : '모든 레이어가 접힌 상태로 시작해요.');
+  };
+  $('openAll').addEventListener('click', () => setAllOpen(true));
+  $('closeAll').addEventListener('click', () => setAllOpen(false));
+  $('openNew').addEventListener('change', () => saveOpts(opts()));
 
   // 키보드: 방향키 이동, Delete 삭제
   document.addEventListener('keydown', e => {
@@ -661,7 +672,7 @@
     const t = C.testCode(opts());
     $('code').value = t;
     say(await copy(t)
-      ? '테스트 코드를 복사했어요. 아카에 올려서 A~D가 되는지 확인하세요. (다시 이미지 코드를 보려면 설정을 아무거나 바꾸세요)'
+      ? '테스트 코드를 복사했어요. 아카에 올려서 A~E가 되는지 확인하세요. (다시 이미지 코드를 보려면 설정을 아무거나 바꾸세요)'
       : '테스트 코드를 코드 칸에 넣었어요. 직접 복사하세요.');
   });
 

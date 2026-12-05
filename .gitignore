@@ -4,3 +4,6 @@ ___HTML.html
 .vscode/
 Thumbs.db
 .DS_Store
+
+# 아카에서 다시 불러온 게시글 HTML (확인용)
+arca_*.txt

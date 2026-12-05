@@ -394,31 +394,16 @@
       build(g, { ...base, mode: 'grad', hide: 'push' }, [{ name: '밀어내기 테스트', x: 2, y: 0, grid: green, open: true }]).html +
       '<p><br></p>' + label('F. 처음부터 보임 (덮기): 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 바뀌면 정상') +
       build(g, { ...base, mode: 'grad', hide: 'cover' }, [{ name: '덮기 테스트', x: 2, y: 1, grid: green, open: true }]).html +
-      '<p><br></p>' + label('G. (PC) 마우스 올리기 - SVG: 오른쪽 두 칸 자리에 마우스를 올리면 초록이 되고, 빼면 돌아오면 정상') +
-      svgTest(g, '<g opacity="0"><set attributeName="opacity" to="1" begin="mouseover" end="mouseout"/><rect x="2" y="0" width="2" height="2" fill="#22cc88"/></g>') +
-      '<p><br></p>' + label('H. (PC) 마우스 올리기 - SVG 다른 자리: 왼쪽 위 두 칸에 마우스를 올리면 오른쪽 아래가 흰색이 되면 정상 (G는 되는데 H만 안 되면 id가 지워진 것)') +
-      svgTest(g, '<rect id="dot2arcaHz" x="0" y="0" width="2" height="1" fill="transparent"/><g opacity="0"><set attributeName="opacity" to="1" begin="dot2arcaHz.mouseover" end="dot2arcaHz.mouseout"/><rect x="2" y="1" width="2" height="1" fill="#ffffff"/></g>') +
-      '<p><br></p>' + label('I. (PC) 커서 그림: 왼쪽 칸 위에서 커서가 분홍 하트(PNG), 오른쪽 칸 위에서 초록 네모(SVG)로 바뀌면 정상') +
+      '<p><br></p>' + label('G. (PC) 커서 그림: 왼쪽 칸 위에서 커서가 분홍 하트(PNG), 오른쪽 칸 위에서 초록 네모(SVG)로 바뀌면 정상') +
       `<div style="width:100%;max-width:160px;margin:0 auto;font-size:0;line-height:0;white-space:nowrap">` +
       `<div style="display:inline-block;vertical-align:top;width:50%;padding:25% 0 0;background:#3a8dde;cursor:url(${CURSOR_PNG}) 8 8,pointer"> </div>` +
       `<div style="display:inline-block;vertical-align:top;width:50%;padding:25% 0 0;background:#ffd23f;cursor:url(${CURSOR_SVG}) 8 8,pointer"> </div></div>` +
       '<p><br></p><p><br></p>';
   }
 
-  /* 서식 테스트 G~I용 (마우스 올리기는 PC에서만) */
+  /* 서식 테스트 G(커서 그림, PC 전용)용. 아카는 <svg> 태그를 지우지만 style 안의 data: 주소는 남는지 확인한다 */
   const CURSOR_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASUlEQVR42mNgQAMS4jL/kTEhcQaqGQCT+G9bj4IJiVNuAC4FxOLhYAChQMSFiY4Fog0g1iCiUyLZBuAyiGiNVDMA3SAGcgEhAwALdnkIWUcqUAAAAABJRU5ErkJggg==';
   const CURSOR_SVG = 'data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2716%27%20height=%2716%27%3E%3Crect%20x=%272%27%20y=%272%27%20width=%2712%27%20height=%2712%27%20fill=%27%2322cc88%27%20stroke=%27%23181718%27%20stroke-width=%272%27/%3E%3C/svg%3E';
-  /** 격자 g를 SVG 칸으로 그리고 extra(마우스 올리기 장치)를 얹는다 */
-  function svgTest(g, extra) {
-    let r = '';
-    for (let y = 0; y < g.H; y++)
-      for (let x = 0; x < g.W; x++) {
-        const k = g.px[y * g.W + x];
-        if (k >= 0) r += `<rect x="${x}" y="${y}" width="1" height="1" fill="${hex(k)}"/>`;
-      }
-    return `<svg viewBox="0 0 ${g.W} ${g.H}" width="160" height="${160 * g.H / g.W}" shape-rendering="crispEdges" style="display:block;width:100%;max-width:160px;height:auto;margin:0 auto">${r}${extra}</svg>`;
-  }
-
   /** 테스트·예시용 16×16 도트 (8배 확대본) */
   function sampleImage() {
     const map = [

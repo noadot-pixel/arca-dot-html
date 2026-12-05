@@ -384,16 +384,9 @@
       build(g, { ...base, hide: 'push' }, [{ name: '밀어내기 테스트', x: 2, y: 0, grid: green, open: true }]).html +
       '<p><br></p>' + label('E. 처음부터 보임 (덮기): 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 바뀌면 정상') +
       build(g, { ...base, hide: 'cover' }, [{ name: '덮기 테스트', x: 2, y: 1, grid: green, open: true }]).html +
-      '<p><br></p>' + label('F. (PC) 커서 그림: 왼쪽 칸 위에서 커서가 분홍 하트(PNG), 오른쪽 칸 위에서 초록 네모(SVG)로 바뀌면 정상') +
-      `<div style="width:100%;max-width:160px;margin:0 auto;font-size:0;line-height:0;white-space:nowrap">` +
-      `<div style="display:inline-block;vertical-align:top;width:50%;padding:25% 0 0;background:#3a8dde;cursor:url(${CURSOR_PNG}) 8 8,pointer"> </div>` +
-      `<div style="display:inline-block;vertical-align:top;width:50%;padding:25% 0 0;background:#ffd23f;cursor:url(${CURSOR_SVG}) 8 8,pointer"> </div></div>` +
       '<p><br></p><p><br></p>';
   }
 
-  /* 서식 테스트 F(커서 그림, PC 전용)용. 아카는 <svg> 태그를 지우지만 style 안의 data: 주소는 남는지 확인한다 */
-  const CURSOR_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASUlEQVR42mNgQAMS4jL/kTEhcQaqGQCT+G9bj4IJiVNuAC4FxOLhYAChQMSFiY4Fog0g1iCiUyLZBuAyiGiNVDMA3SAGcgEhAwALdnkIWUcqUAAAAABJRU5ErkJggg==';
-  const CURSOR_SVG = 'data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2716%27%20height=%2716%27%3E%3Crect%20x=%272%27%20y=%272%27%20width=%2712%27%20height=%2712%27%20fill=%27%2322cc88%27%20stroke=%27%23181718%27%20stroke-width=%272%27/%3E%3C/svg%3E';
   /** 테스트·예시용 16×16 도트 (8배 확대본) */
   function sampleImage() {
     const map = [

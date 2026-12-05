@@ -14,13 +14,20 @@
 <div class="band">
   <h1>도트 일러스트 → <b>아카 본문 HTML</b></h1>
   <p class="sub">바탕 도트 그림 위에 이미지를 <b>레이어</b>로 얹고, 그 자리를 누르면 레이어가 나타났다 사라지는 HTML을 만듭니다. 이미지 업로드 없이 인라인 style과 &lt;details&gt;만 써요.</p>
+  <div class="kind">
+    <div class="seg" role="radiogroup" aria-label="그림 종류">
+      <label><input type="radio" name="kind" value="dot" checked> 도트 일러스트</label>
+      <label><input type="radio" name="kind" value="photo"> 일반 이미지</label>
+    </div>
+    <p class="hint" id="kindHint"></p>
+  </div>
 
   <div class="grid">
     <div class="card canvas-card">
       <div class="bar small">
         <div class="seg" role="radiogroup" aria-label="미리보기 모드">
           <label><input type="radio" name="view" value="edit" checked> 배치</label>
-          <label><input type="radio" name="view" value="test"> 눌러 보기</label>
+          <label><input type="radio" name="view" value="test"> 미리 보기</label>
         </div>
         <span class="hint" id="viewHint"></span>
       </div>
@@ -78,13 +85,24 @@
             </div>
             <p class="hint">미리보기에서 끌거나 방향키로 1칸, Shift+방향키로 5칸씩 옮겨요.</p>
           </div>
-          <div class="f">
+          <div class="f" data-kind="dot">
             <label for="lDot">도트 한 칸 크기 (px)</label>
             <div class="row">
               <input type="number" id="lDot" min="1" max="256">
               <label class="chk"><input type="checkbox" id="lAuto"> 자동</label>
-              <label class="chk"><input type="checkbox" id="lTrim"> 투명 여백 잘라내기</label>
             </div>
+          </div>
+          <div class="f" data-kind="photo">
+            <span class="lb">크기 (칸)</span>
+            <div class="row xywh">
+              <label>가로 <input type="number" id="lW" min="1"></label>
+              <label>세로 <input type="number" id="lH" min="1"></label>
+              <label class="chk"><input type="checkbox" id="lKeep" checked> 비율 고정</label>
+            </div>
+            <p class="hint">배치 화면에서 테두리의 네모를 끌어도 돼요. 꼭짓점은 가로·세로를 함께(비율 고정이면 비율 유지, Shift를 누르면 반대로), 변은 그쪽 길이만 바꿔요.</p>
+          </div>
+          <div class="f">
+            <label class="chk"><input type="checkbox" id="lTrim"> 투명 여백 잘라내기</label>
           </div>
           <div class="f row between">
             <label class="chk"><input type="checkbox" id="lOpen"> 처음부터 보이기 (누르면 숨김)</label>
@@ -120,13 +138,30 @@
         </label>
         <input type="file" id="file" accept="image/*" hidden>
 
-        <div class="f">
+        <div class="f" data-kind="dot">
           <label for="dot">도트 한 칸 크기 (px)</label>
           <div class="row">
             <input type="number" id="dot" min="1" max="256" value="1">
             <label class="chk"><input type="checkbox" id="auto" checked> 자동 감지</label>
           </div>
           <p class="hint">확대 저장한 도트는 한 칸이 여러 픽셀이에요. 자동 감지가 틀리면 직접 입력하세요.</p>
+        </div>
+
+        <div class="f" data-kind="photo">
+          <label for="cells">가로 칸 수</label>
+          <div class="row">
+            <input type="number" id="cells" min="8" max="256" value="96">
+            <input type="range" id="cellsR" min="8" max="256" value="96" aria-label="가로 칸 수">
+          </div>
+          <p class="hint">이미지를 이 칸 수로 줄여요. 칸 하나의 색은 그 자리 픽셀들의 평균이에요. 바꾸면 레이어도 같은 비율로 커지고 줄어요.</p>
+        </div>
+        <div class="f" data-kind="photo">
+          <label for="colors">색 수 (최대)</label>
+          <div class="row">
+            <input type="number" id="colors" min="2" max="256" value="128">
+            <input type="range" id="colorsR" min="2" max="256" value="128" aria-label="색 수">
+          </div>
+          <p class="hint">k-means로 이미지에서 대표색을 뽑아 그 색만 써요. 색이 적을수록 같은 색이 이어져서 코드가 짧아져요. 레이어도 같은 색 수로 따로 뽑아요.</p>
         </div>
 
         <div class="f">

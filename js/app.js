@@ -14,6 +14,8 @@
    *   src, blob, fileName,      원본 픽셀·파일 (예시 레이어는 src 없이 preset 격자)
    *   preset,                   원본 없이 바로 쓰는 격자 (예시용)
    *   dot, auto, trim,          도트 크기, 도트 자동, 투명 여백 잘라내기
+   *   cw, ch, keep,             일반 이미지 모드: 줄인 크기(칸), 비율 고정 (cw=0이면 처음 크기로 정함)
+   *   srcBox,                   계산값(일반 이미지): 원본에서 쓰는 영역
    *   x, y,                     바탕 위 위치 (칸)
    *   open, visible,            결과에서 처음부터 펼침, 배치 화면에서 보이기
    *   full, box, grid, thumb,   계산값: 전체 격자, 그림 상자, 실제 쓰는 격자, 미리보기 그림
@@ -24,6 +26,7 @@
   const state = {
     src: null, srcBlob: null, srcName: '',
     g: null, dot: 1, baseThumb: '',
+    kind: 'dot',       // 'dot' 도트 일러스트 | 'photo' 일반 이미지
     layers: [],
     sel: 0,            // 선택한 레이어 id (0 = 없음)
     view: 'edit',
@@ -48,6 +51,8 @@
       auto: $('auto').checked,
       dot: Math.max(1, parseInt($('dot').value, 10) || 1),
       alpha: +$('alpha').value,
+      cells: clamp(parseInt($('cells').value, 10) || 96, 8, 256),
+      colors: clamp(parseInt($('colors').value, 10) || 128, 2, 256),
       maxw: Math.max(16, parseInt($('maxw').value, 10) || 480),
       merge: $('merge').checked,
       hint: $('hint').checked,
@@ -109,10 +114,14 @@
       base: state.srcBlob ? { blob: state.srcBlob, name: state.srcName } : null,
       auto: $('auto').checked,
       dot: parseInt($('dot').value, 10) || 1,
+      kind: state.kind,
+      cells: parseInt($('cells').value, 10) || 96,
+      colors: parseInt($('colors').value, 10) || 128,
       sel: state.layers.findIndex(l => l.id === state.sel),
       layers: state.layers.map(l => ({
         name: l.name, blob: l.blob || null, fileName: l.fileName, preset: l.blob ? null : l.preset,
-        dot: l.dot, auto: l.auto, trim: l.trim, x: l.x, y: l.y, open: l.open, visible: l.visible
+        dot: l.dot, auto: l.auto, trim: l.trim, x: l.x, y: l.y, open: l.open, visible: l.visible,
+        cw: l.cw, ch: l.ch, keep: l.keep
       }))
     };
   }
@@ -146,6 +155,9 @@
       }
       $('auto').checked = w.auto !== false;
       $('dot').value = w.dot || 1;
+      if (w.cells) setPair('cells', w.cells);
+      if (w.colors) setPair('colors', w.colors);
+      setKind(w.kind === 'photo' ? 'photo' : 'dot');
       state.layers = [];
       for (const s of w.layers || []) {
         let src = null;
@@ -217,9 +229,11 @@
   /* ---------- 레이어 ---------- */
   function newLayer(s) {
     return {
-      id: uid++, name: s.name || '레이어', src: s.src || null, blob: s.blob || null, fileName: s.fileName || '',
-      preset: s.preset || null, dot: s.dot || 1, auto: s.auto !== false, trim: s.trim !== false,
+      id: uid++, name: s.name || '레이어', src: s.src || (s.preset ? gridSrc(s.preset) : null), blob: s.blob || null, fileName: s.fileName || '',
+      // 예시 레이어(preset)는 8배 확대 이미지로 만들어 쓰므로 도트 8 고정
+      preset: s.preset || null, dot: !s.src && s.preset ? 8 : s.dot || 1, auto: !s.src && s.preset ? false : s.auto !== false, trim: s.trim !== false,
       x: s.x | 0, y: s.y | 0, open: !!s.open, visible: s.visible !== false,
+      cw: s.cw | 0, ch: s.ch | 0, keep: s.keep !== false, srcBox: null,
       full: null, box: null, grid: null, thumb: '', err: '', cov: null
     };
   }
@@ -245,6 +259,7 @@
   /** 원본 → 격자, 잘라내기, 크기 확인 */
   function derive(l, alpha) {
     l.err = '';
+    if (state.kind === 'photo' && l.src) { derivePhoto(l, alpha); return; }
     let full = null;
     if (l.src) {
       l.dot = layerDot(l, alpha);
@@ -260,6 +275,41 @@
     if (p) { l.err = `${p} 바탕보다 커서 빠짐`; return; }
     l.x = clamp(l.x, 0, state.g.W - l.grid.W);
     l.y = clamp(l.y, 0, state.g.H - l.grid.H);
+  }
+
+  /** 일반 이미지 레이어의 원본 영역 (투명 여백 잘라내기 반영) */
+  function photoBox(l, alpha) {
+    const all = { x: 0, y: 0, w: l.src.w, h: l.src.h };
+    return l.trim ? (C.alphaBox(l.src, alpha) || all) : all;
+  }
+
+  /** 크기(칸)를 바탕 안에 들어오게. 비율 고정이면 비율을 지키며 줄인다 */
+  function fitSize(l, cw, ch, keep) {
+    const { W, H } = state.g;
+    cw = Math.max(1, Math.round(cw)); ch = Math.max(1, Math.round(ch));
+    if (keep && (cw > W || ch > H)) {
+      const s = Math.min(W / cw, H / ch);
+      cw = Math.max(1, Math.floor(cw * s)); ch = Math.max(1, Math.floor(ch * s));
+    }
+    l.cw = Math.min(cw, W); l.ch = Math.min(ch, H);
+  }
+
+  /** 일반 이미지 레이어: 원본을 cw×ch칸으로 줄이고 색을 줄인다. 처음이면 바탕과 같은 배율로 */
+  function derivePhoto(l, alpha) {
+    const o = opts();
+    const box = photoBox(l, alpha);
+    l.srcBox = box;
+    if (!l.cw || !l.ch) {
+      const f = state.g.W / state.src.w;
+      fitSize(l, box.w * f, box.h * f, true);
+    } else fitSize(l, l.cw, l.ch, false);
+    const grid = C.photoGrid(l.src, l.cw, l.ch, o.colors, alpha, box);
+    l.full = grid;
+    l.box = { x: 0, y: 0, w: grid.W, h: grid.H };
+    l.grid = grid;
+    l.thumb = gridURL(grid);
+    l.x = clamp(l.x, 0, state.g.W - grid.W);
+    l.y = clamp(l.y, 0, state.g.H - grid.H);
   }
 
   function sizeAlert(name, L, dot) {
@@ -279,6 +329,15 @@
       const l = newLayer({ name: baseName(f), src, blob: f, fileName: `${f.name || '붙여넣은 이미지'} · ${src.w}×${src.h}px`, open: o.openNew });
       derive(l, o.alpha);
       if (!l.grid) { say(`"${l.name}": ${l.err}`); continue; }
+      if (state.kind === 'photo') {
+        // 바탕과 같은 크기의 원본이면 같은 자리에, 아니면 가운데에 (크면 바탕에 맞게 줄어 있음)
+        const { W, H } = state.g, f = W / state.src.w;
+        if (src.w === state.src.w && src.h === state.src.h) { l.x = Math.round(l.srcBox.x * f); l.y = Math.round(l.srcBox.y * f); }
+        else { l.x = (W - l.grid.W) >> 1; l.y = (H - l.grid.H) >> 1; }
+        l.x = clamp(l.x, 0, W - l.grid.W); l.y = clamp(l.y, 0, H - l.grid.H);
+        state.layers.push(l); state.sel = l.id; added++;
+        continue;
+      }
       if (l.err) { sizeAlert(l.name, l.full, l.dot); continue; }
       // 바탕과 같은 크기로 그린 레이어는 그 자리에, 아니면 가운데에
       const { W, H } = state.g;
@@ -325,15 +384,31 @@
     const o = opts();
     $('alphaV').textContent = o.alpha;
     if (!state.src) return;
-    let dot = o.dot;
-    if (o.auto) { dot = C.detectDot(state.src, o.alpha); $('dot').value = dot; }
-    const g = C.reduce(state.src, dot, o.alpha);
+    let dot = o.dot, g;
+    if (state.kind === 'photo') {
+      const W = Math.min(o.cells, state.src.w), H = Math.max(1, Math.round(state.src.h * W / state.src.w));
+      g = C.photoGrid(state.src, W, H, o.colors, o.alpha);
+      dot = state.src.w / W;
+    } else {
+      if (o.auto) { dot = C.detectDot(state.src, o.alpha); $('dot').value = dot; }
+      g = C.reduce(state.src, dot, o.alpha);
+    }
     if (!g.W || !g.H) { say('도트 크기가 이미지보다 커요.'); return; }
     if (g.W > MAX_CELLS || g.H > MAX_CELLS) {
       say(`${g.W}×${g.H}칸은 너무 커요. 도트 한 칸 크기를 확인하거나 ${MAX_CELLS}칸 이하 이미지를 쓰세요.`);
       return;
     }
-    state.g = g; state.dot = dot;
+    // 바탕 칸 수가 바뀌면 (종류를 바꿨거나 가로 칸 수를 바꿈) 레이어 위치·크기도 같은 비율로
+    const prev = state.g, kindChanged = state.gKind !== state.kind;
+    if (prev && (prev.W !== g.W || prev.H !== g.H)) {
+      const rx = g.W / prev.W, ry = g.H / prev.H;
+      for (const l of state.layers) {
+        l.x = Math.round(l.x * rx); l.y = Math.round(l.y * ry);
+        if (kindChanged) { l.cw = 0; l.ch = 0; }
+        else if (l.cw) { l.cw = Math.round(l.cw * rx); l.ch = Math.round(l.ch * ry); }
+      }
+    }
+    state.g = g; state.dot = dot; state.gKind = state.kind;
     state.baseThumb = gridURL(g);
     state.layers.forEach(l => derive(l, o.alpha));
     fillProps();
@@ -367,13 +442,13 @@
     const colors = C.countColors(g.px);
     const kb = new Blob([r.html]).size / 1024;
     $('stats').innerHTML =
-      stat('칸', `${g.W}×${g.H}`) + stat('도트 크기', state.dot + 'px') + stat('색', colors.size) +
+      stat('칸', `${g.W}×${g.H}`) + (state.kind === 'photo' ? stat('원본', `${state.src.w}px → ${g.W}칸`) : stat('도트 크기', state.dot + 'px')) + stat('색', colors.size) +
       stat('줄', r.rows) + stat('레이어', r.details) +
       stat('코드', `${r.html.length.toLocaleString()}자 · ${kb < 1 ? kb.toFixed(2) : kb.toFixed(1)}KB`);
     const top = [...colors].sort((a, b) => b[1] - a[1]);
     $('pal').innerHTML = top.slice(0, 48).map(([k]) => `<i style="background:${C.hex(k)}" title="${C.hex(k)}"></i>`).join('') +
       (top.length > 48 ? `<span>외 ${top.length - 48}색</span>` : '');
-    if (kb > 400) say('코드가 꽤 길어요. 아카 글자 수 제한에 걸리면 그라디언트 방식이나 더 작은 원본을 써 보세요.');
+    if (kb > 400) say(state.kind === 'photo' ? '코드가 꽤 길어요. 아카에 안 올라가면 가로 칸 수나 색 수를 줄여 보세요.' : '코드가 꽤 길어요. 아카에 안 올라가면 더 작은 원본을 써 보세요.');
   }
 
   const HIDE_HINT = {
@@ -428,6 +503,9 @@
     $('lAuto').checked = l.auto; $('lAuto').disabled = !l.src;
     $('lTrim').checked = l.trim;
     $('lOpen').checked = l.open;
+    $('lW').value = l.grid ? l.grid.W : ''; $('lH').value = l.grid ? l.grid.H : '';
+    if (state.g) { $('lW').max = state.g.W; $('lH').max = state.g.H; }
+    $('lKeep').checked = l.keep;
   }
 
   function select(id) {
@@ -457,11 +535,14 @@
 
   const P = (n, d) => (n / d * 100) + '%';
 
-  function placeEl(el, l) {
+  function placeEl(el, l, w, h) {
     const { W, H } = state.g;
     el.style.left = P(l.x, W); el.style.top = P(l.y, H);
-    el.style.width = P(l.grid.W, W); el.style.height = P(l.grid.H, H);
+    el.style.width = P(w || l.grid.W, W); el.style.height = P(h || l.grid.H, H);
   }
+
+  const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+  const canResize = l => state.kind === 'photo' && l.src && l.visible;
 
   function drawOverlay() {
     const ov = $('ov');
@@ -478,9 +559,17 @@
         tag.textContent = s.bad ? `${l.name} · 누를 수 없음` : l.name;
         el.appendChild(tag);
       }
+      if (l.id === state.sel && canResize(l))
+        for (const h of HANDLES) { const d = document.createElement('i'); d.className = 'hd'; d.dataset.h = h; el.appendChild(d); }
       placeEl(el, l);
       ov.appendChild(el);
     }
+  }
+
+  /** 칸 단위 좌표 (소수 포함) */
+  function cellAtF(e) {
+    const b = $('ov').getBoundingClientRect();
+    return { x: (e.clientX - b.left) / b.width * state.g.W, y: (e.clientY - b.top) / b.height * state.g.H };
   }
 
   function cellAt(e) {
@@ -501,8 +590,18 @@
     return null;
   }
 
+  let resize = null;
+
   function onDown(e) {
     if (e.button !== 0) return;
+    const hd = e.target.closest && e.target.closest('.hd');
+    if (hd && cur()) {
+      const l = cur();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      resize = { id: l.id, h: hd.dataset.h, p: cellAtF(e), L: l.x, T: l.y, R: l.x + l.grid.W, B: l.y + l.grid.H, moved: false };
+      $('ov').classList.add('dragging');
+      return;
+    }
     const c = cellAt(e);
     const l = hitLayer(c);
     if (!l) { select(0); return; }
@@ -512,7 +611,38 @@
     $('ov').classList.add('dragging');
   }
 
+  /** 손잡이로 크기 바꾸기: 꼭짓점은 가로·세로, 변은 그쪽만. 반대쪽 변·꼭짓점은 제자리 */
+  function onResize(e) {
+    const r = resize, l = byId(r.id), { W, H } = state.g;
+    const p = cellAtF(e), dx = p.x - r.p.x, dy = p.y - r.p.y;
+    const h = r.h, west = h.includes('w'), east = h.includes('e'), north = h.includes('n'), south = h.includes('s');
+    let L = r.L, T = r.T, R = r.R, B = r.B;
+    const corner = (west || east) && (north || south);
+    if (corner && (l.keep !== e.shiftKey)) {
+      // 비율 유지: 더 많이 움직인 쪽을 따른다. 고정점은 반대 꼭짓점
+      const w0 = r.R - r.L, h0 = r.B - r.T, ratio = l.srcBox ? l.srcBox.w / l.srcBox.h : w0 / h0;
+      const ax = west ? r.R : r.L, ay = north ? r.B : r.T;
+      const availW = west ? ax : W - ax, availH = north ? ay : H - ay;
+      let s = Math.max((w0 + (west ? -dx : dx)) / w0, (h0 + (north ? -dy : dy)) / h0);
+      let nw = clamp(Math.round(w0 * s), 1, availW), nh = Math.max(1, Math.round(nw / ratio));
+      if (nh > availH) { nh = availH; nw = clamp(Math.round(nh * ratio), 1, availW); }
+      if (west) { L = ax - nw; R = ax; } else { L = ax; R = ax + nw; }
+      if (north) { T = ay - nh; B = ay; } else { T = ay; B = ay + nh; }
+    } else {
+      if (west) L = clamp(Math.round(r.L + dx), 0, r.R - 1);
+      if (east) R = clamp(Math.round(r.R + dx), r.L + 1, W);
+      if (north) T = clamp(Math.round(r.T + dy), 0, r.B - 1);
+      if (south) B = clamp(Math.round(r.B + dy), r.T + 1, H);
+    }
+    if (L === l.x && T === l.y && R - L === (r.cw || r.R - r.L) && B - T === (r.ch || r.B - r.T)) return;
+    l.x = L; l.y = T; r.cw = R - L; r.ch = B - T; r.moved = true;
+    const el = $('ov').querySelector(`[data-id="${l.id}"]`);
+    if (el) placeEl(el, l, r.cw, r.ch);
+    $('lX').value = l.x; $('lY').value = l.y; $('lW').value = r.cw; $('lH').value = r.ch;
+  }
+
   function onMove(e) {
+    if (resize) { onResize(e); return; }
     if (!drag) return;
     const l = byId(drag.id);
     const c = cellAt(e);
@@ -524,6 +654,13 @@
   }
 
   function onUp() {
+    if (resize) {
+      const r = resize, l = byId(r.id);
+      resize = null;
+      $('ov') && $('ov').classList.remove('dragging');
+      if (r.moved && l) { l.cw = r.cw; l.ch = r.ch; derive(l, opts().alpha); fillProps(); render(); }
+      return;
+    }
     if (!drag) return;
     const moved = drag.moved;
     drag = null;
@@ -547,6 +684,33 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+
+  /** 칸 격자 → 원본처럼 쓸 확대 이미지 (예시 레이어용) */
+  function gridSrc(L, S = 8) {
+    const w = L.W * S, h = L.H * S, d = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const k = L.px[(y / S | 0) * L.W + (x / S | 0)];
+        if (k < 0) continue;
+        const i = (y * w + x) * 4;
+        d[i] = k >> 16 & 255; d[i + 1] = k >> 8 & 255; d[i + 2] = k & 255; d[i + 3] = 255;
+      }
+    return { w, h, d };
+  }
+
+  /* ---------- 그림 종류 ---------- */
+  const KIND_HINT = {
+    dot: '도트 일러스트: 확대 저장한 도트의 한 칸 크기를 찾아 그대로 옮겨요. 레이어는 바탕과 같은 배율로 그려 올리세요.',
+    photo: '일반 이미지: 원하는 칸 수로 줄이고 색을 줄여 도트처럼 만들어요. 레이어는 크기를 마음대로 바꿀 수 있어요.'
+  };
+  function setKind(k) {
+    state.kind = k;
+    document.body.dataset.kind = k;
+    document.querySelector(`input[name=kind][value=${k}]`).checked = true;
+    $('kindHint').textContent = KIND_HINT[k];
+  }
+  /** 숫자 칸과 슬라이더 한 쌍을 같은 값으로 */
+  function setPair(id, v) { $(id).value = v; $(id + 'R').value = v; }
 
   /* ---------- 예시 ---------- */
   function sample() {
@@ -590,6 +754,16 @@
 
   $('dot').addEventListener('input', () => { $('auto').checked = false; recompute(); });
   ['auto', 'alpha'].forEach(id => $(id).addEventListener('input', recompute));
+  document.querySelectorAll('input[name=kind]').forEach(r => r.addEventListener('change', () => {
+    setKind(document.querySelector('input[name=kind]:checked').value);
+    recompute();
+  }));
+  for (const id of ['cells', 'colors']) {
+    let t = 0;
+    const later = () => { clearTimeout(t); t = setTimeout(recompute, 120); };   // 슬라이더를 끄는 동안은 잠깐 기다렸다가
+    $(id + 'R').addEventListener('input', () => { $(id).value = $(id + 'R').value; later(); });
+    $(id).addEventListener('change', () => { setPair(id, clamp(parseInt($(id).value, 10) || +$(id).min, +$(id).min, +$(id).max)); recompute(); });
+  }
   ['maxw', 'merge', 'hint', 'hintColor', 'fillOn', 'fillColor'].forEach(id => $(id).addEventListener('input', render));
   document.querySelectorAll('input[name=hide]').forEach(r => r.addEventListener('change', render));
 
@@ -643,11 +817,32 @@
     const l = cur(); if (!l || !l.box) return;
     // 보이는 그림이 제자리에 있도록 위치를 그림 상자만큼 옮긴다
     const on = $('lTrim').checked;
+    if (state.kind === 'photo' && l.src) {
+      // 같은 배율을 유지하며 잘라낸 만큼 크기·위치를 옮긴다
+      const a = l.srcBox, sx = l.grid.W / a.w, sy = l.grid.H / a.h;
+      l.trim = on;
+      const b = photoBox(l, opts().alpha);
+      l.x += Math.round((b.x - a.x) * sx); l.y += Math.round((b.y - a.y) * sy);
+      l.cw = Math.round(b.w * sx); l.ch = Math.round(b.h * sy);
+      derive(l, opts().alpha); fillProps(); render();
+      return;
+    }
     l.trim = on;
     l.x += on ? l.box.x : -l.box.x;
     l.y += on ? l.box.y : -l.box.y;
     derive(l, opts().alpha); fillProps(); render();
   });
+  ['lW', 'lH'].forEach(id => $(id).addEventListener('change', () => {
+    const l = cur(); if (!l || !l.src || !l.grid || state.kind !== 'photo') return;
+    let w = parseInt($('lW').value, 10) || l.grid.W, h = parseInt($('lH').value, 10) || l.grid.H;
+    if (l.keep) {
+      const ratio = l.srcBox.w / l.srcBox.h;
+      if (id === 'lW') h = Math.round(w / ratio); else w = Math.round(h * ratio);
+    }
+    fitSize(l, w, h, l.keep);
+    derive(l, opts().alpha); fillProps(); render();
+  }));
+  $('lKeep').addEventListener('change', () => { const l = cur(); if (l) { l.keep = $('lKeep').checked; persist(); } });
   $('lOpen').addEventListener('change', () => { const l = cur(); if (l) { l.open = $('lOpen').checked; render(); } });
   $('lDel').addEventListener('click', deleteLayer);
   const setAllOpen = open => {
@@ -694,5 +889,6 @@
   });
 
   loadOpts();
+  setKind('dot');
   restore();
 })();

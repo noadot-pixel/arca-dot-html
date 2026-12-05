@@ -56,6 +56,129 @@
     return { W, H, px };
   }
 
+  /* ---------- 일반 이미지 → 칸 격자 (크기 줄이기 + k-means 색 줄이기) ---------- */
+
+  /** 원본 s의 box 영역을 cw×ch칸으로 줄인다. 칸 색 = 덮는 픽셀의 평균(알파 가중), 알파도 평균 */
+  function resize(s, cw, ch, box) {
+    const b = box || { x: 0, y: 0, w: s.w, h: s.h };
+    const out = new Float32Array(cw * ch * 4);   // r, g, b(알파 곱한 합), 알파 평균
+    for (let cy = 0; cy < ch; cy++) {
+      const y0 = b.y + Math.floor(cy * b.h / ch), y1 = Math.max(y0 + 1, b.y + Math.floor((cy + 1) * b.h / ch));
+      for (let cx = 0; cx < cw; cx++) {
+        const x0 = b.x + Math.floor(cx * b.w / cw), x1 = Math.max(x0 + 1, b.x + Math.floor((cx + 1) * b.w / cw));
+        let r = 0, g = 0, bl = 0, a = 0, n = 0;
+        for (let y = y0; y < y1; y++)
+          for (let x = x0, i = (y * s.w + x0) * 4; x < x1; x++, i += 4) {
+            const al = s.d[i + 3];
+            r += s.d[i] * al; g += s.d[i + 1] * al; bl += s.d[i + 2] * al; a += al; n++;
+          }
+        const o = (cy * cw + cx) * 4;
+        if (a > 0) { out[o] = r / a; out[o + 1] = g / a; out[o + 2] = bl / a; }
+        out[o + 3] = a / n;
+      }
+    }
+    return { W: cw, H: ch, d: out };
+  }
+
+  /**
+   * k-means로 대표색 k개를 뽑는다 (불투명 칸만). 서로 다른 색이 k개 이하면 그대로 쓴다.
+   * 같은 색은 개수로 묶어서 계산하고, 시작점은 k-means++ (난수 고정이라 결과가 매번 같다).
+   */
+  function kmeans(img, k, th) {
+    const cnt = new Map();
+    for (let i = 0; i < img.d.length; i += 4) {
+      if (img.d[i + 3] < th) continue;
+      const key = Math.round(img.d[i]) << 16 | Math.round(img.d[i + 1]) << 8 | Math.round(img.d[i + 2]);
+      cnt.set(key, (cnt.get(key) || 0) + 1);
+    }
+    const keys = [...cnt.keys()];
+    if (keys.length <= k) return keys;
+    const n = keys.length, R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), Wt = new Float32Array(n);
+    keys.forEach((c, i) => { R[i] = c >> 16 & 255; G[i] = c >> 8 & 255; B[i] = c & 255; Wt[i] = cnt.get(c); });
+    let seed = 12345;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+    // k-means++ 시작점
+    const cr = [], cg = [], cb = [];
+    const d2 = new Float32Array(n).fill(Infinity);
+    let pick = 0, best = 0;
+    for (let i = 0; i < n; i++) if (Wt[i] > best) { best = Wt[i]; pick = i; }
+    for (let c = 0; c < k; c++) {
+      cr.push(R[pick]); cg.push(G[pick]); cb.push(B[pick]);
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        const dr = R[i] - R[pick], dg = G[i] - G[pick], db = B[i] - B[pick];
+        const d = dr * dr + dg * dg + db * db;
+        if (d < d2[i]) d2[i] = d;
+        sum += d2[i] * Wt[i];
+      }
+      let t = rnd() * sum;
+      for (let i = 0; i < n; i++) { t -= d2[i] * Wt[i]; if (t <= 0) { pick = i; break; } }
+    }
+    // 반복
+    const as = new Int32Array(n);
+    for (let it = 0; it < 12; it++) {
+      let changed = 0;
+      for (let i = 0; i < n; i++) {
+        let bi = 0, bd = Infinity;
+        for (let c = 0; c < k; c++) {
+          const dr = R[i] - cr[c], dg = G[i] - cg[c], db = B[i] - cb[c];
+          const d = dr * dr + dg * dg + db * db;
+          if (d < bd) { bd = d; bi = c; }
+        }
+        if (as[i] !== bi || it === 0) { as[i] = bi; changed++; }
+      }
+      const sr = new Float64Array(k), sg = new Float64Array(k), sb = new Float64Array(k), sw = new Float64Array(k);
+      for (let i = 0; i < n; i++) { const c = as[i], w = Wt[i]; sr[c] += R[i] * w; sg[c] += G[i] * w; sb[c] += B[i] * w; sw[c] += w; }
+      for (let c = 0; c < k; c++) if (sw[c]) { cr[c] = sr[c] / sw[c]; cg[c] = sg[c] / sw[c]; cb[c] = sb[c] / sw[c]; }
+      if (it > 0 && changed === 0) break;
+    }
+    const pal = new Set();
+    for (let c = 0; c < k; c++) pal.add(Math.round(cr[c]) << 16 | Math.round(cg[c]) << 8 | Math.round(cb[c]));
+    return [...pal];
+  }
+
+  /** 줄인 이미지 → 대표색으로 바꾼 칸 격자 {W, H, px} */
+  function quantize(img, pal, th) {
+    const px = new Int32Array(img.W * img.H);
+    const memo = new Map();
+    for (let i = 0; i < px.length; i++) {
+      const o = i * 4;
+      if (img.d[o + 3] < th) { px[i] = -1; continue; }
+      const r = img.d[o], g = img.d[o + 1], b = img.d[o + 2];
+      const key = Math.round(r) << 16 | Math.round(g) << 8 | Math.round(b);
+      let v = memo.get(key);
+      if (v === undefined) {
+        let bd = Infinity;
+        for (const c of pal) {
+          const dr = r - (c >> 16 & 255), dg = g - (c >> 8 & 255), db = b - (c & 255);
+          const d = dr * dr + dg * dg + db * db;
+          if (d < bd) { bd = d; v = c; }
+        }
+        memo.set(key, v);
+      }
+      px[i] = v;
+    }
+    return { W: img.W, H: img.H, px };
+  }
+
+  /** 일반 이미지 s(의 box 영역)를 cw×ch칸, 최대 k색 격자로 */
+  function photoGrid(s, cw, ch, k, th, box) {
+    const img = resize(s, cw, ch, box);
+    return quantize(img, kmeans(img, k, th), th);
+  }
+
+  /** 원본에서 알파 th 이상인 픽셀을 감싸는 상자. 다 투명하면 null */
+  function alphaBox(s, th) {
+    let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
+    for (let y = 0; y < s.h; y++)
+      for (let x = 0; x < s.w; x++)
+        if (s.d[(y * s.w + x) * 4 + 3] >= th) {
+          if (x < x0) x0 = x; if (x > x1) x1 = x;
+          if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+    return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  }
+
   function countColors(px) {
     const m = new Map();
     for (const k of px) if (k >= 0) m.set(k, (m.get(k) || 0) + 1);
@@ -415,7 +538,7 @@
     return { W, H, px };
   }
 
-  const api = { hex, esc, detectDot, reduce, countColors, trimBox, crop, coverage, fits, build, testCode, sampleImage, sampleLayer };
+  const api = { hex, esc, detectDot, reduce, resize, kmeans, quantize, photoGrid, alphaBox, countColors, trimBox, crop, coverage, fits, build, testCode, sampleImage, sampleLayer };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DotCore = api;
 })(this);

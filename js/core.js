@@ -306,98 +306,25 @@
   }
 
   /**
-   * 레이어마다 누르면 그릴 내용(바뀌는 칸만)을 계산한다.
+   * 레이어 하나 → 래퍼 HTML. i = 몇 번째 레이어인지 (위치 계산용)
    *
-   * 아카는 글을 올릴 때 <details>의 open 속성을 지운다. 그래서 "처음부터 보이는" 레이어(open)는
-   * 바탕 그림에 미리 그려 두고(baked), 누르면 그 레이어 뒤에 있던 그림으로 덮어 숨긴다.
-   *  - 처음에 숨은 레이어: 누르면 레이어 색을 그린다.
-   *  - 처음에 보이는 레이어: 누르면 그 아래 그림(바탕 + 더 뒤의 '처음에 보임' 레이어)을 그린다.
-   *  - 앞쪽의 '처음에 보임' 레이어에 가려진 칸은 처음 화면에서 안 보이므로 건드리지 않는다.
-   *  - 바탕이 투명한 칸은 덮을 그림이 없다 → fill(배경색 키)이 있으면 그 색으로 덮고, 없으면 stuck 으로 센다.
-   * 반환: { baked:{W,H,px}, contents:[{W,H,px}], stuck:[칸 수], filled:[칸 수] }
+   * 처음에 숨은 레이어: 그림이 details 안에 있어서 누르면 나타난다.
+   * 처음부터 보이는 레이어(open): 아카는 글을 올릴 때 open 속성과 overflow를 지운다. 그래서
+   *   그림을 details 바깥(바로 뒤)에 두어 늘 보이게 하고, details 안에는 margin-bottom이 아주 큰 음수인
+   *   빈 칸만 둔다. 누르면 그 빈 칸이 뒤따르는 그림을 페이지 위쪽 바깥(수만 px 위)으로 끌어올려 사라지게 한다.
+   *   래퍼는 높이 0으로 고정이라 글의 다른 부분은 움직이지 않고, 숨긴 자리는 원래대로 투명하다.
    */
-  function plan(g, layers, fill) {
-    const { W, H } = g;
-    const n = layers.length;
-    const each = (l, fn) => {
-      const L = l.grid;
-      for (let y = 0; y < L.H; y++)
-        for (let x = 0; x < L.W; x++) {
-          const k = L.px[y * L.W + x];
-          if (k >= 0) fn(y * L.W + x, (l.y + y) * W + l.x + x, k);
-        }
-    };
-    // 앞쪽(뒤에 나오는) '처음에 보임' 레이어에 덮인 칸
-    const front = new Uint8Array(W * H);
-    const covered = new Array(n);
-    for (let i = n - 1; i >= 0; i--) {
-      const l = layers[i], m = new Uint8Array(l.grid.W * l.grid.H);
-      each(l, (j, p) => { m[j] = front[p]; });
-      covered[i] = m;
-      if (l.open) each(l, (j, p) => { front[p] = 1; });
-    }
-    // 처음 화면 전체 (바탕 + '처음에 보임' 레이어 전부)
-    const final = Int32Array.from(g.px);
-    for (const l of layers) if (l.open) each(l, (j, p, k) => { final[p] = k; });
-
-    // 뒤에서 앞으로 쌓으며 내용 계산
-    const baked = Int32Array.from(g.px);
-    const contents = new Array(n), stuck = new Array(n).fill(0), filled = new Array(n).fill(0);
-    const useFill = Number.isInteger(fill) && fill >= 0;
-    for (let i = 0; i < n; i++) {
-      const l = layers[i], L = l.grid;
-      if (!l.open) {
-        const px = new Int32Array(L.W * L.H).fill(-1);
-        each(l, (j, p, k) => { if (!covered[i][j]) px[j] = k; });
-        contents[i] = { x: l.x, y: l.y, W: L.W, H: L.H, px };
-        continue;
-      }
-      // 숨기기 덮개: 레이어 칸에서 한 칸씩 넓혀 그린다.
-      // 바탕 줄과 덮개 줄의 칸 경계가 화면 픽셀에 맞춰지며 1px 미만씩 어긋나서
-      // 그 틈으로 미리 그려 둔 레이어 색이 비치는 것을 막는다. 넓힌 칸은 원래 보이던 색 그대로.
-      const x0 = Math.max(0, l.x - 1), y0 = Math.max(0, l.y - 1);
-      const x1 = Math.min(W, l.x + L.W + 1), y1 = Math.min(H, l.y + L.H + 1);
-      const RW = x1 - x0, RH = y1 - y0;
-      const own = new Uint8Array(RW * RH), near = new Uint8Array(RW * RH);
-      each(l, (j, p) => {
-        const gx = p % W - x0, gy = (p / W | 0) - y0;
-        own[gy * RW + gx] = covered[i][j] ? 0 : 1;
-        if (covered[i][j]) return;
-        for (let dy = -1; dy <= 1; dy++)
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = gx + dx, ny = gy + dy;
-            if (nx >= 0 && ny >= 0 && nx < RW && ny < RH) near[ny * RW + nx] = 1;
-          }
-      });
-      const px = new Int32Array(RW * RH).fill(-1);
-      for (let y = 0; y < RH; y++)
-        for (let x = 0; x < RW; x++) {
-          const q = y * RW + x;
-          if (!near[q]) continue;
-          const p = (y0 + y) * W + x0 + x;
-          let v = own[q] ? baked[p] : final[p];   // 레이어 칸은 그 아래 그림, 둘레는 보이던 그대로
-          if (v < 0) {
-            if (useFill) { v = fill; if (own[q]) filled[i]++; }
-            else if (own[q]) stuck[i]++;
-          }
-          px[q] = v;
-        }
-      each(l, (j, p, k) => { baked[p] = k; });
-      contents[i] = { x: x0, y: y0, W: RW, H: RH, px };
-    }
-    return { baked: { W, H, px: baked }, contents, stuck, filled };
-  }
-
-  /** 레이어 하나 → 래퍼 HTML. i = 몇 번째 레이어인지 (위치 계산용), L = 누르면 그릴 내용 {x,y,W,H,px} */
-  function layerHTML(l, i, W, H, o, L) {
+  const AWAY = 50000;   // 숨길 때 그림을 끌어올리는 거리 (% = 그림 너비의 500배)
+  function layerHTML(l, i, W, H, o) {
+    const L = l.grid;
     const imgH = H / W * 100;
     const start = imgH + i * GAP * 2 + GAP;          // 이 래퍼의 내용이 시작하는 위치
-    const h = l.grid.H / W * 100;                    // 누르는 자리 = 레이어 크기
+    const h = L.H / W * 100;                         // 누르는 자리 = 레이어 크기
     const A = num(start - l.y / W * 100);
     const hint = o.hint ? `;outline:2px dashed ${o.hintColor};outline-offset:-2px` : '';
     const label = esc(l.name || '표시 / 숨기기');
 
-    // 펼친 그림: 그릴 게 있는 줄만, 같은 줄은 합쳐서
+    // 그림: 그릴 게 있는 줄만, 같은 줄은 합쳐서
     const empty = y => { for (let x = 0; x < L.W; x++) if (L.px[y * L.W + x] >= 0) return false; return true; };
     let top = 0, bottom = L.H;
     while (top < bottom && empty(top)) top++;
@@ -406,16 +333,17 @@
     for (let y = top; y < bottom;) {
       let n = 1;
       if (o.merge) while (y + n < bottom && sameRow(L.px, L.W, y, y + n)) n++;
-      rows.push(rowHTML(placedRuns(L, L.x, W, y), n, W, y + n < bottom));
+      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, y + n < bottom));
       y += n;
     }
+    // summary 줄(높이 h) 다음에서 레이어 첫 줄 자리로 끌어올린다
     const body = rows.length
-      ? `<div style="display:block;margin:-${num(start + h - (L.y + top) / W * 100)}% 0 0;padding:0;border:0">${rows.join('')}</div>`
+      ? `<div style="display:block;margin:-${num(start + h - (l.y + top) / W * 100)}% 0 0;padding:0;border:0">${rows.join('')}</div>`
       : '';
-
-    return `<div style="${WRAP_STYLE}"><details>` +
-      `<summary style="display:inline-block;vertical-align:top;box-sizing:content-box;width:${pct(l.grid.W, W)}%;height:0;margin:-${A}% 0 ${A}% ${pct(l.x, W)}%;padding:${num(h)}% 0 0;border:0;background:transparent;font-size:0;line-height:0;cursor:pointer;list-style:none${hint}">${label}</summary>` +
-      body + '</details></div>';
+    const summary = `<summary style="display:inline-block;vertical-align:top;box-sizing:content-box;width:${pct(L.W, W)}%;height:0;margin:-${A}% 0 ${A}% ${pct(l.x, W)}%;padding:${num(h)}% 0 0;border:0;background:transparent;font-size:0;line-height:0;cursor:pointer;list-style:none${hint}">${label}</summary>`;
+    return l.open
+      ? `<div style="${WRAP_STYLE}"><details>${summary}<div style="display:block;height:0;margin:0 0 -${AWAY}% 0;padding:0;border:0"></div></details>${body}</div>`
+      : `<div style="${WRAP_STYLE}"><details>${summary}${body}</details></div>`;
   }
 
   /** 레이어가 바탕 안에 온전히 들어가는지 */
@@ -424,16 +352,12 @@
 
   /**
    * 격자 → 아카용 HTML
-   * o: { maxw, merge, hint, hintColor, fill(투명 자리 덮을 색 키, 없으면 null) }
+   * o: { maxw, merge, hint, hintColor }
    * layers: 뒤→앞 순서 [{ name, x, y, grid:{W,H,px}, open }]  (바탕 밖으로 나가는 레이어는 빠진다)
    */
   function build(g, o, layers) {
-    const { W, H } = g;
+    const { W, H, px } = g;
     const list = (layers || []).filter(l => fits(l, W, H));
-    // 처음부터 보이는 레이어는 바탕에 미리 그리고, 누르면 원래 그림으로 덮는다.
-    // (밀어내기 방식은 아카가 overflow:hidden을 지워서 쓸 수 없다)
-    const p = plan(g, list, o.fill);
-    const px = p.baked.px;
     const parts = [`<div style="width:100%;max-width:${o.maxw}px;margin:0 auto;padding:0;border:0;font-size:0;line-height:0">`];
     let y = 0, rows = 0, runsTotal = 0;
     while (y < H) {
@@ -443,9 +367,9 @@
       parts.push(rowHTML(runs, h, W, y + h < H));
       rows++; runsTotal += runs.length; y += h;
     }
-    list.forEach((l, i) => parts.push(layerHTML(l, i, W, H, o, p.contents[i])));
+    list.forEach((l, i) => parts.push(layerHTML(l, i, W, H, o)));
     parts.push('</div>');
-    return { html: parts.join(''), rows, runs: runsTotal, details: list.length, stuck: p.stuck, filled: p.filled };
+    return { html: parts.join(''), rows, runs: runsTotal, details: list.length };
   }
 
   /** 아카 서식이 바뀌었는지 확인하는 작은 테스트 코드 */
@@ -460,8 +384,8 @@
       build(g, base, [{ name: '레이어 테스트', x: 2, y: 1, grid: green }]).html +
       '<p><br></p>' + label('C. 레이어 순서: 왼쪽 위 칸을 누르면 흰색, 바로 옆 칸을 누르면 초록 두 칸이 나오면 정상 (흰색이 앞)') +
       build(g, base, [{ name: '뒤', x: 0, y: 0, grid: green }, { name: '앞', x: 0, y: 0, grid: white }]).html +
-      '<p><br></p>' + label('D. 처음부터 보임: 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 바뀌면 정상') +
-      build(g, base, [{ name: '처음부터 보임 테스트', x: 2, y: 1, grid: green, open: true }]).html +
+      '<p><br></p>' + label('D. 처음부터 보임: 오른쪽 위 두 칸이 처음부터 초록이고, 누르면 사라져 원래의 보라 칸과 빈(투명) 칸이 보이면 정상') +
+      build(g, base, [{ name: '처음부터 보임 테스트', x: 2, y: 0, grid: green, open: true }]).html +
       '<p><br></p><p><br></p>';
   }
 

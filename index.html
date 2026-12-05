@@ -54,11 +54,7 @@
             <button type="button" id="closeAll">모두 숨기기</button>
             <label class="chk"><input type="checkbox" id="openNew"> 새 레이어는 처음부터 보이게</label>
           </div>
-          <div class="row" id="fillRow">
-            <label class="chk"><input type="checkbox" id="fillOn" checked> 숨길 때 투명한 자리를 배경색으로 덮기</label>
-            <label class="color">배경색 <input type="color" id="fillColor" value="#ffffff"></label>
-          </div>
-          <p class="hint">아카는 글을 올릴 때 &lt;details&gt;의 open과 overflow를 지워요. 그래서 처음부터 보이는 레이어는 바탕에 미리 그려 두고, 누르면 그 자리를 원래 그림으로 덮어 숨겨요. 바탕이 투명한 자리는 덮을 그림이 없어서 배경색으로 덮어요. 글 배경과 같은 색을 고르세요 (아카 다크 모드에서는 그 칸이 배경색 상자로 보여요).</p>
+          <p class="hint">아카는 글을 올릴 때 &lt;details&gt;의 open을 지워요. 그래서 처음부터 보이는 레이어는 그림을 details 바깥에 두어 늘 보이게 하고, 누르면 그림을 페이지 위쪽 바깥으로 멀리 끌어올려 숨겨요. 숨긴 자리는 원래대로 투명해요.</p>
         </div>
 
         <div id="lprops" hidden>
@@ -113,7 +109,6 @@
             <li>뒤 레이어가 앞 레이어 자리 안에 <b>완전히 들어가면 누를 방법이 없어요</b>. 목록에 <span class="bad">누를 수 없음</span>이 뜨면 위치를 옮기거나 순서를 바꾸세요.</li>
             <li>일부만 겹치면 안 가려진 칸만 누를 수 있어요. 목록에 누를 수 있는 칸 수가 나와요.</li>
             <li>레이어는 바탕보다 클 수 없고, 바탕 밖으로 나갈 수 없어요.</li>
-            <li>처음부터 보이는 레이어끼리 겹친 상태에서 여러 개를 함께 누르면 겹친 칸이 정확히 안 맞을 수 있어요. 하나씩 누를 때는 정확해요.</li>
           </ul>
         </details>
         <details class="more">

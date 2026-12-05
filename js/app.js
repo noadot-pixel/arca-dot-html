@@ -53,6 +53,8 @@
       alpha: +$('alpha').value,
       cells: clamp(parseInt($('cells').value, 10) || 96, 8, 256),
       colors: clamp(parseInt($('colors').value, 10) || 128, 2, 256),
+      short: $('short').checked,
+      clean: +$('clean').value,
       maxw: Math.max(16, parseInt($('maxw').value, 10) || 480),
       merge: $('merge').checked,
       hint: $('hint').checked,
@@ -110,6 +112,8 @@
       kind: state.kind,
       cells: parseInt($('cells').value, 10) || 96,
       colors: parseInt($('colors').value, 10) || 128,
+      short: $('short').checked,
+      clean: +$('clean').value,
       sel: state.layers.findIndex(l => l.id === state.sel),
       layers: state.layers.map(l => ({
         name: l.name, blob: l.blob || null, fileName: l.fileName, preset: l.blob ? null : l.preset,
@@ -150,6 +154,8 @@
       $('dot').value = w.dot || 1;
       if (w.cells) setPair('cells', w.cells);
       if (w.colors) setPair('colors', w.colors);
+      if (typeof w.short === 'boolean') $('short').checked = w.short;
+      if (w.clean >= 0 && w.clean <= 3) $('clean').value = w.clean;
       setKind(w.kind === 'photo' ? 'photo' : 'dot');
       state.layers = [];
       for (const s of w.layers || []) {
@@ -296,7 +302,7 @@
       const f = state.g.W / state.src.w;
       fitSize(l, box.w * f, box.h * f, true);
     } else fitSize(l, l.cw, l.ch, false);
-    const grid = C.photoGrid(l.src, l.cw, l.ch, o.colors, alpha, box);
+    const grid = C.photoGrid(l.src, l.cw, l.ch, o.colors, alpha, box, o);
     l.full = grid;
     l.box = { x: 0, y: 0, w: grid.W, h: grid.H };
     l.grid = grid;
@@ -376,11 +382,12 @@
   function recompute() {
     const o = opts();
     $('alphaV').textContent = o.alpha;
+    $('cleanV').textContent = ['끔', '1 (튀는 한 칸)', '2 (한 칸 조각)', '3 (두 칸 조각)'][o.clean];
     if (!state.src) return;
     let dot = o.dot, g;
     if (state.kind === 'photo') {
       const W = Math.min(o.cells, state.src.w), H = Math.max(1, Math.round(state.src.h * W / state.src.w));
-      g = C.photoGrid(state.src, W, H, o.colors, o.alpha);
+      g = C.photoGrid(state.src, W, H, o.colors, o.alpha, null, o);
       dot = state.src.w / W;
     } else {
       if (o.auto) { dot = C.detectDot(state.src, o.alpha); $('dot').value = dot; }
@@ -733,7 +740,7 @@
   });
 
   $('dot').addEventListener('input', () => { $('auto').checked = false; recompute(); });
-  ['auto', 'alpha'].forEach(id => $(id).addEventListener('input', recompute));
+  ['auto', 'alpha', 'short', 'clean'].forEach(id => $(id).addEventListener('input', recompute));
   document.querySelectorAll('input[name=kind]').forEach(r => r.addEventListener('change', () => {
     setKind(document.querySelector('input[name=kind]:checked').value);
     recompute();

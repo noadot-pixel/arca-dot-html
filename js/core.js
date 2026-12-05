@@ -12,7 +12,8 @@
   /** 픽셀을 정수 색 키로. 투명은 -1 */
   const keyAt = (d, i, th) => d[i + 3] < th ? -1 : (d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
 
-  const num = v => String(+v.toFixed(4));
+  /** 소수 넷째 자리까지, 앞의 0은 뺀다 (0.5 → .5) */
+  const num = v => String(+v.toFixed(4)).replace(/^(-?)0./, '$1.');
   const pct = (n, W) => num(n / W * 100);
 
   function hex(k) {
@@ -161,10 +162,59 @@
     return { W: img.W, H: img.H, px };
   }
 
-  /** 일반 이미지 s(의 box 영역)를 cw×ch칸, 최대 k색 격자로 */
-  function photoGrid(s, cw, ch, k, th, box) {
+  /** 색을 #abc처럼 세 자리로 쓸 수 있는 색(채널마다 17의 배수)으로 */
+  const snap3 = c => [16, 8, 0].reduce((v, s) => v | Math.round((c >> s & 255) / 17) * 17 << s, 0);
+
+  /**
+   * 잡티 정리: 코드 길이는 한 줄 안에서 색이 바뀌는 횟수에 비례하므로, 눈에 잘 안 띄는 잔 구간을 이웃에 합친다.
+   * level 1: 양옆(또는 위아래)이 같은 색인데 혼자 다른 한 칸을 그 색으로
+   * level 2: + 한 칸짜리 구간을 더 비슷한 이웃 색으로 (색 차이가 작을 때만)
+   * level 3: + 두 칸 이하 구간까지, 조금 더 큰 색 차이도
+   * 투명/불투명 경계(그림 모양)는 건드리지 않는다.
+   */
+  function clean(L, level) {
+    if (!level) return L;
+    const { W, H } = L, px = Int32Array.from(L.px);
+    const dist = (a, b) => { const r = (a >> 16 & 255) - (b >> 16 & 255), g = (a >> 8 & 255) - (b >> 8 & 255), bl = (a & 255) - (b & 255); return r * r + g * g + bl * bl; };
+    // 1) 튀는 한 칸 (가로, 세로)
+    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      const src = Int32Array.from(px);
+      for (let y = dy; y < H - dy; y++)
+        for (let x = dx; x < W - dx; x++) {
+          const i = y * W + x, a = src[i - dy * W - dx], b = src[i + dy * W + dx];
+          if (src[i] >= 0 && a >= 0 && a === b && src[i] !== a) px[i] = a;
+        }
+    }
+    if (level < 2) return { W, H, px };
+    // 2) 짧은 구간을 더 비슷한 이웃 구간 색으로
+    const maxLen = level >= 3 ? 2 : 1, T = (level >= 3 ? 64 : 44) ** 2;
+    for (let y = 0; y < H; y++) {
+      const runs = [];
+      for (let x = 0; x < W;) { let n = 1; while (x + n < W && px[y * W + x + n] === px[y * W + x]) n++; runs.push([x, n]); x += n; }
+      for (let r = 1; r < runs.length - 1; r++) {
+        const [x, n] = runs[r], c = px[y * W + x];
+        if (n > maxLen || c < 0) continue;
+        const a = px[y * W + runs[r - 1][0]], b = px[y * W + runs[r + 1][0]];
+        let best = -1, bd = T;
+        if (a >= 0 && dist(c, a) < bd) { bd = dist(c, a); best = a; }
+        if (b >= 0 && dist(c, b) < bd) { best = b; }
+        if (best >= 0) for (let k = 0; k < n; k++) px[y * W + x + k] = best;
+      }
+    }
+    return { W, H, px };
+  }
+
+  /**
+   * 일반 이미지 s(의 box 영역)를 cw×ch칸, 최대 k색 격자로
+   * opt.short: 색을 세 자리(#abc)로만 써서 색 하나에 3글자씩 줄인다
+   * opt.clean: 잡티 정리 단계 (0~3)
+   */
+  function photoGrid(s, cw, ch, k, th, box, opt) {
+    const o = opt || {};
     const img = resize(s, cw, ch, box);
-    return quantize(img, kmeans(img, k, th), th);
+    let pal = kmeans(img, k, th);
+    if (o.short) pal = [...new Set(pal.map(snap3))];
+    return clean(quantize(img, pal, th), o.clean | 0);
   }
 
   /** 원본에서 알파 th 이상인 픽셀을 감싸는 상자. 다 투명하면 null */
@@ -208,27 +258,31 @@
    *   그라디언트 배경은 위아래 가장자리가 반투명하게 칠해져서 줄 사이로 밑의 그림이 비치는데,
    *   다음 줄이 이 1px 위를 덮으므로 틈이 사라진다. 마지막 줄에는 쓰지 않는다.
    */
-  function rowHTML(runs, h, W, bleed) {
+  function rowHTML(runs, h, W, bleed, dec = 2) {
     const ph = pct(h, W);
     if (runs.length === 1 && runs[0][0] < 0) return `<div style="padding:${ph}% 0 0"> </div>`;
     let bg;
     if (runs.length === 1) bg = 'background:' + hex(runs[0][0]);
     else {
       // 경계 위치는 한 번만: 첫 색 "#a 끝%", 중간 "#b 0 끝%"(0은 앞 위치로 당겨져 딱 끊김), 마지막 "#z 0"
+      // 위치는 소수 dec자리 (최대 너비에서 0.25px 이내로 맞는 만큼만), 투명은 #0000
       let pos = 0;
       const last = runs.length - 1;
       const stops = runs.map(([c, n], i) => {
         pos += n;
-        const col = c < 0 ? 'transparent' : hex(c);
-        const end = String(+(pos / W * 100).toFixed(2)) + '%';
+        const col = c < 0 ? '#0000' : hex(c);
+        const end = String(+(pos / W * 100).toFixed(dec)) + '%';
         return i === 0 ? `${col} ${end}` : i === last ? `${col} 0` : `${col} 0 ${end}`;
       });
-      bg = `background-image:linear-gradient(90deg,${stops.join(',')})`;
+      bg = `background:linear-gradient(90deg,${stops.join(',')})`;
     }
     return bleed
       ? `<div style="padding:${ph}% 0 1px;margin-bottom:-1px;${bg}"> </div>`
       : `<div style="padding:${ph}% 0 0;${bg}"> </div>`;
   }
+
+  /** 색 경계 위치의 소수 자릿수: 반올림 오차(0.05%·0.005%)가 최대 너비에서 0.25px를 넘지 않게 */
+  const decFor = maxw => (maxw || 480) <= 500 ? 1 : 2;
 
   /* ---------- 레이어 격자 다루기 ---------- */
 
@@ -333,7 +387,7 @@
     for (let y = top; y < bottom;) {
       let n = 1;
       if (o.merge) while (y + n < bottom && sameRow(L.px, L.W, y, y + n)) n++;
-      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, y + n < bottom));
+      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, y + n < bottom, decFor(o.maxw)));
       y += n;
     }
     // summary 줄(높이 h) 다음에서 레이어 첫 줄 자리로 끌어올린다
@@ -364,7 +418,7 @@
       let h = 1;
       if (o.merge) while (y + h < H && sameRow(px, W, y, y + h)) h++;
       const runs = rowRuns(px, W, y);
-      parts.push(rowHTML(runs, h, W, y + h < H));
+      parts.push(rowHTML(runs, h, W, y + h < H, decFor(o.maxw)));
       rows++; runsTotal += runs.length; y += h;
     }
     list.forEach((l, i) => parts.push(layerHTML(l, i, W, H, o)));
@@ -379,7 +433,7 @@
     const label = t => `<p><strong>${t}</strong></p>`;
     const green = { W: 2, H: 1, px: new Int32Array([0x22cc88, 0x22cc88]) };
     const white = { W: 1, H: 1, px: new Int32Array([0xffffff]) };
-    return label('A. 바탕 그림: 아래에 색 칸이 보이면 정상') + build(g, base).html +
+    return label('A. 바탕 그림: 색 칸 여덟 개 중 오른쪽 위와 둘째 줄 둘째 칸만 비어 있으면 정상 (그림이 아예 안 보이면 #0000 표기가 막힌 것)') + build(g, base).html +
       '<p><br></p>' + label('B. 레이어: 오른쪽 아래 노랑 칸 두 개를 누를 때마다 초록으로 바뀌었다 돌아오면 정상') +
       build(g, base, [{ name: '레이어 테스트', x: 2, y: 1, grid: green }]).html +
       '<p><br></p>' + label('C. 레이어 순서: 왼쪽 위 칸을 누르면 흰색, 바로 옆 칸을 누르면 초록 두 칸이 나오면 정상 (흰색이 앞)') +
@@ -417,7 +471,7 @@
     return { W, H, px };
   }
 
-  const api = { hex, esc, detectDot, reduce, resize, kmeans, quantize, photoGrid, alphaBox, countColors, trimBox, crop, coverage, fits, build, testCode, sampleImage, sampleLayer };
+  const api = { hex, esc, detectDot, reduce, resize, kmeans, quantize, clean, photoGrid, alphaBox, countColors, trimBox, crop, coverage, fits, build, testCode, sampleImage, sampleLayer };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DotCore = api;
 })(this);

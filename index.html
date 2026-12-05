@@ -153,6 +153,13 @@
           </div>
           <p class="hint">k-means로 이미지에서 대표색을 뽑아 그 색만 써요. 색이 적을수록 같은 색이 이어져서 코드가 짧아져요. 레이어도 같은 색 수로 따로 뽑아요.</p>
         </div>
+        <div class="f" data-kind="photo">
+          <span class="lb">코드 줄이기</span>
+          <label class="chk"><input type="checkbox" id="short" checked> 색 코드 짧게 (#aabbcc → #abc)</label>
+          <label for="clean">잡티 정리 <b id="cleanV"></b></label>
+          <div class="row"><input type="range" id="clean" min="0" max="3" value="1"></div>
+          <p class="hint">코드 길이는 한 줄 안에서 색이 바뀌는 횟수에 비례해요. 색 코드를 짧게 하면 비슷한 색끼리 합쳐져서 보통 30% 안팎 줄고 눈으로는 거의 차이가 없어요. 잡티 정리는 혼자 튀는 칸이나 짧은 조각을 이웃 색에 합쳐요. 2~3단계는 더 많이 줄지만 가로 결이 조금 생겨요.</p>
+        </div>
 
         <div class="f">
           <label for="maxw">최대 너비 (px)</label>

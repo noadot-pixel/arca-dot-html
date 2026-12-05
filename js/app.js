@@ -50,7 +50,6 @@
       alpha: +$('alpha').value,
       maxw: Math.max(16, parseInt($('maxw').value, 10) || 480),
       merge: $('merge').checked,
-      mode: document.querySelector('input[name=mode]:checked').value,
       hint: $('hint').checked,
       hintColor: $('hintColor').value,
       openNew: $('openNew').checked,
@@ -62,8 +61,8 @@
   }
 
   function saveOpts(o) {
-    const { alpha, maxw, merge, mode, hint, hintColor, openNew, hide, fillOn, fillColor } = o;
-    store.set({ alpha, maxw, merge, mode, hint, hintColor, openNew, hide, fillOn, fillColor });
+    const { alpha, maxw, merge, hint, hintColor, openNew, hide, fillOn, fillColor } = o;
+    store.set({ alpha, maxw, merge, hint, hintColor, openNew, hide, fillOn, fillColor });
   }
 
   function loadOpts() {
@@ -71,7 +70,6 @@
     if (s.alpha) $('alpha').value = s.alpha;
     if (s.maxw) $('maxw').value = s.maxw;
     if (typeof s.merge === 'boolean') $('merge').checked = s.merge;
-    if (s.mode === 'grad' || s.mode === 'block') document.querySelector(`input[name=mode][value=${s.mode}]`).checked = true;
     if (typeof s.hint === 'boolean') $('hint').checked = s.hint;
     if (/^#[0-9a-f]{6}$/i.test(s.hintColor || '')) $('hintColor').value = s.hintColor;
     if (typeof s.openNew === 'boolean') $('openNew').checked = s.openNew;
@@ -379,8 +377,8 @@
   }
 
   const HIDE_HINT = {
-    push: '아카는 글을 올릴 때 &lt;details&gt;의 open을 지워요. 그래서 레이어를 처음부터 보이게 그려 두고, 누르면 생기는 빈 칸으로 그림을 자리 밖으로 밀어내 숨겨요. 숨기면 뒤의 투명한 자리도 그대로 투명해요. overflow:hidden을 쓰니 <b>서식 테스트 코드</b>의 E가 아카에서 되는지 한 번 확인하세요.',
-    cover: '레이어를 바탕에 미리 그려 두고, 누르면 그 자리를 원래 그림으로 덮어 숨겨요. 바탕이 투명한 자리는 덮을 그림이 없어서 배경색으로 덮어요. 밀어내기(E)가 아카에서 안 될 때만 쓰세요.'
+    push: '아카는 글을 올릴 때 &lt;details&gt;의 open을 지워요. 그래서 레이어를 처음부터 보이게 그려 두고, 누르면 생기는 빈 칸으로 그림을 자리 밖으로 밀어내 숨겨요. 숨기면 뒤의 투명한 자리도 그대로 투명해요. overflow:hidden을 쓰니 <b>서식 테스트 코드</b>의 D가 아카에서 되는지 한 번 확인하세요.',
+    cover: '레이어를 바탕에 미리 그려 두고, 누르면 그 자리를 원래 그림으로 덮어 숨겨요. 바탕이 투명한 자리는 덮을 그림이 없어서 배경색으로 덮어요. 밀어내기(D)가 아카에서 안 될 때만 쓰세요.'
   };
   /** 숨기는 방식 설명과 배경색 칸 */
   function showHide(o) {
@@ -593,7 +591,7 @@
   $('dot').addEventListener('input', () => { $('auto').checked = false; recompute(); });
   ['auto', 'alpha'].forEach(id => $(id).addEventListener('input', recompute));
   ['maxw', 'merge', 'hint', 'hintColor', 'fillOn', 'fillColor'].forEach(id => $(id).addEventListener('input', render));
-  document.querySelectorAll('input[name=mode], input[name=hide]').forEach(r => r.addEventListener('change', render));
+  document.querySelectorAll('input[name=hide]').forEach(r => r.addEventListener('change', render));
 
   const VIEW_HINT = {
     edit: '레이어를 끌어서 옮기세요. 방향키로 1칸씩 움직여요.',
@@ -691,7 +689,7 @@
     const t = C.testCode(opts());
     $('code').value = t;
     say(await copy(t)
-      ? '테스트 코드를 복사했어요. 아카에 글을 올린 뒤(작성 화면 말고 올라간 글에서) A~E가 되는지 확인하세요. (다시 이미지 코드를 보려면 설정을 아무거나 바꾸세요)'
+      ? '테스트 코드를 복사했어요. 아카에 글을 올린 뒤(작성 화면 말고 올라간 글에서) A~F가 되는지 확인하세요. (다시 이미지 코드를 보려면 설정을 아무거나 바꾸세요)'
       : '테스트 코드를 코드 칸에 넣었어요. 직접 복사하세요.');
   });
 

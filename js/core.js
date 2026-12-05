@@ -85,35 +85,26 @@
    *   그라디언트 배경은 위아래 가장자리가 반투명하게 칠해져서 줄 사이로 밑의 그림이 비치는데,
    *   다음 줄이 이 1px 위를 덮으므로 틈이 사라진다. 마지막 줄에는 쓰지 않는다.
    */
-  function rowHTML(runs, h, W, mode, bleed) {
+  function rowHTML(runs, h, W, bleed) {
     const ph = pct(h, W);
     if (runs.length === 1 && runs[0][0] < 0) return `<div style="padding:${ph}% 0 0"> </div>`;
-    if (mode === 'grad') {
-      let bg;
-      if (runs.length === 1) bg = 'background:' + hex(runs[0][0]);
-      else {
-        // 경계 위치는 한 번만: 첫 색 "#a 끝%", 중간 "#b 0 끝%"(0은 앞 위치로 당겨져 딱 끊김), 마지막 "#z 0"
-        let pos = 0;
-        const last = runs.length - 1;
-        const stops = runs.map(([c, n], i) => {
-          pos += n;
-          const col = c < 0 ? 'transparent' : hex(c);
-          const end = String(+(pos / W * 100).toFixed(2)) + '%';
-          return i === 0 ? `${col} ${end}` : i === last ? `${col} 0` : `${col} 0 ${end}`;
-        });
-        bg = `background-image:linear-gradient(90deg,${stops.join(',')})`;
-      }
-      return bleed
-        ? `<div style="padding:${ph}% 0 1px;margin-bottom:-1px;${bg}"> </div>`
-        : `<div style="padding:${ph}% 0 0;${bg}"> </div>`;
+    let bg;
+    if (runs.length === 1) bg = 'background:' + hex(runs[0][0]);
+    else {
+      // 경계 위치는 한 번만: 첫 색 "#a 끝%", 중간 "#b 0 끝%"(0은 앞 위치로 당겨져 딱 끊김), 마지막 "#z 0"
+      let pos = 0;
+      const last = runs.length - 1;
+      const stops = runs.map(([c, n], i) => {
+        pos += n;
+        const col = c < 0 ? 'transparent' : hex(c);
+        const end = String(+(pos / W * 100).toFixed(2)) + '%';
+        return i === 0 ? `${col} ${end}` : i === last ? `${col} 0` : `${col} 0 ${end}`;
+      });
+      bg = `background-image:linear-gradient(90deg,${stops.join(',')})`;
     }
-    let pos = 0;
-    const cells = runs.map(([c, n]) => {
-      const a = +(pos / W * 100).toFixed(4); pos += n;
-      const wv = num(+(pos / W * 100).toFixed(4) - a);
-      return `<div style="display:inline-block;vertical-align:top;width:${wv}%;padding:${ph}% 0 0${c < 0 ? '' : ';background:' + hex(c)}"> </div>`;
-    });
-    return `<div style="white-space:nowrap">${cells.join('')}</div>`;
+    return bleed
+      ? `<div style="padding:${ph}% 0 1px;margin-bottom:-1px;${bg}"> </div>`
+      : `<div style="padding:${ph}% 0 0;${bg}"> </div>`;
   }
 
   /* ---------- 레이어 격자 다루기 ---------- */
@@ -292,7 +283,7 @@
     for (let y = top; y < bottom;) {
       let n = 1;
       if (o.merge) while (y + n < bottom && sameRow(L.px, L.W, y, y + n)) n++;
-      rows.push(rowHTML(placedRuns(L, L.x, W, y), n, W, 'grad', y + n < bottom));
+      rows.push(rowHTML(placedRuns(L, L.x, W, y), n, W, y + n < bottom));
       y += n;
     }
     const body = rows.length
@@ -329,7 +320,7 @@
     for (let y = top; y < bottom;) {
       let n = 1;
       if (o.merge) while (y + n < bottom && sameRow(L.px, L.W, y, y + n)) n++;
-      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, 'grad', y + n < bottom));
+      rows.push(rowHTML(placedRuns(L, l.x, W, y), n, W, y + n < bottom));
       y += n;
     }
     const body = rows.length
@@ -350,7 +341,7 @@
 
   /**
    * 격자 → 아카용 HTML
-   * o: { mode:'grad'|'block', maxw, merge, hint, hintColor, fill(투명 자리 덮을 색 키, 없으면 null) }
+   * o: { maxw, merge, hint, hintColor, fill(투명 자리 덮을 색 키, 없으면 null) }
    * layers: 뒤→앞 순서 [{ name, x, y, grid:{W,H,px}, open }]  (바탕 밖으로 나가는 레이어는 빠진다)
    */
   function build(g, o, layers) {
@@ -369,7 +360,7 @@
       let h = 1;
       if (o.merge) while (y + h < H && sameRow(px, W, y, y + h)) h++;
       const runs = rowRuns(px, W, y);
-      parts.push(rowHTML(runs, h, W, o.mode, y + h < H));
+      parts.push(rowHTML(runs, h, W, y + h < H));
       rows++; runsTotal += runs.length; y += h;
     }
     list.forEach((l, i) => parts.push(push && l.open ? layerPushHTML(l, i, W, H, o) : layerHTML(l, i, W, H, o, p.contents[i])));
@@ -384,24 +375,23 @@
     const label = t => `<p><strong>${t}</strong></p>`;
     const green = { W: 2, H: 1, px: new Int32Array([0x22cc88, 0x22cc88]) };
     const white = { W: 1, H: 1, px: new Int32Array([0xffffff]) };
-    return label('A. 블록 방식: 아래에 색 칸이 보이면 정상') + build(g, { ...base, mode: 'block' }).html +
-      '<p><br></p>' + label('B. 그라디언트 방식: 아래에 색 칸이 보이면 정상') + build(g, { ...base, mode: 'grad' }).html +
-      '<p><br></p>' + label('C. 레이어: 오른쪽 아래 노랑 칸 두 개를 누를 때마다 초록으로 바뀌었다 돌아오면 정상') +
-      build(g, { ...base, mode: 'grad' }, [{ name: '레이어 테스트', x: 2, y: 1, grid: green }]).html +
-      '<p><br></p>' + label('D. 레이어 순서: 왼쪽 위 칸을 누르면 흰색, 바로 옆 칸을 누르면 초록 두 칸이 나오면 정상 (흰색이 앞)') +
-      build(g, { ...base, mode: 'grad' }, [{ name: '뒤', x: 0, y: 0, grid: green }, { name: '앞', x: 0, y: 0, grid: white }]).html +
-      '<p><br></p>' + label('E. 처음부터 보임 (밀어내기): 오른쪽 위 두 칸이 처음부터 초록이고, 누르면 사라지고 원래의 보라 칸과 빈(투명) 칸이 보이면 정상. 아래로 초록이 삐져나오면 overflow가 막힌 것이니 숨기는 방식을 "덮기"로 바꾸세요') +
-      build(g, { ...base, mode: 'grad', hide: 'push' }, [{ name: '밀어내기 테스트', x: 2, y: 0, grid: green, open: true }]).html +
-      '<p><br></p>' + label('F. 처음부터 보임 (덮기): 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 바뀌면 정상') +
-      build(g, { ...base, mode: 'grad', hide: 'cover' }, [{ name: '덮기 테스트', x: 2, y: 1, grid: green, open: true }]).html +
-      '<p><br></p>' + label('G. (PC) 커서 그림: 왼쪽 칸 위에서 커서가 분홍 하트(PNG), 오른쪽 칸 위에서 초록 네모(SVG)로 바뀌면 정상') +
+    return label('A. 바탕 그림: 아래에 색 칸이 보이면 정상') + build(g, base).html +
+      '<p><br></p>' + label('B. 레이어: 오른쪽 아래 노랑 칸 두 개를 누를 때마다 초록으로 바뀌었다 돌아오면 정상') +
+      build(g, base, [{ name: '레이어 테스트', x: 2, y: 1, grid: green }]).html +
+      '<p><br></p>' + label('C. 레이어 순서: 왼쪽 위 칸을 누르면 흰색, 바로 옆 칸을 누르면 초록 두 칸이 나오면 정상 (흰색이 앞)') +
+      build(g, base, [{ name: '뒤', x: 0, y: 0, grid: green }, { name: '앞', x: 0, y: 0, grid: white }]).html +
+      '<p><br></p>' + label('D. 처음부터 보임 (밀어내기): 오른쪽 위 두 칸이 처음부터 초록이고, 누르면 사라지고 원래의 보라 칸과 빈(투명) 칸이 보이면 정상. 아래로 초록이 삐져나오면 overflow가 막힌 것이니 숨기는 방식을 "덮기"로 바꾸세요') +
+      build(g, { ...base, hide: 'push' }, [{ name: '밀어내기 테스트', x: 2, y: 0, grid: green, open: true }]).html +
+      '<p><br></p>' + label('E. 처음부터 보임 (덮기): 오른쪽 아래 두 칸이 처음부터 초록이고, 누르면 노랑으로 바뀌면 정상') +
+      build(g, { ...base, hide: 'cover' }, [{ name: '덮기 테스트', x: 2, y: 1, grid: green, open: true }]).html +
+      '<p><br></p>' + label('F. (PC) 커서 그림: 왼쪽 칸 위에서 커서가 분홍 하트(PNG), 오른쪽 칸 위에서 초록 네모(SVG)로 바뀌면 정상') +
       `<div style="width:100%;max-width:160px;margin:0 auto;font-size:0;line-height:0;white-space:nowrap">` +
       `<div style="display:inline-block;vertical-align:top;width:50%;padding:25% 0 0;background:#3a8dde;cursor:url(${CURSOR_PNG}) 8 8,pointer"> </div>` +
       `<div style="display:inline-block;vertical-align:top;width:50%;padding:25% 0 0;background:#ffd23f;cursor:url(${CURSOR_SVG}) 8 8,pointer"> </div></div>` +
       '<p><br></p><p><br></p>';
   }
 
-  /* 서식 테스트 G(커서 그림, PC 전용)용. 아카는 <svg> 태그를 지우지만 style 안의 data: 주소는 남는지 확인한다 */
+  /* 서식 테스트 F(커서 그림, PC 전용)용. 아카는 <svg> 태그를 지우지만 style 안의 data: 주소는 남는지 확인한다 */
   const CURSOR_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASUlEQVR42mNgQAMS4jL/kTEhcQaqGQCT+G9bj4IJiVNuAC4FxOLhYAChQMSFiY4Fog0g1iCiUyLZBuAyiGiNVDMA3SAGcgEhAwALdnkIWUcqUAAAAABJRU5ErkJggg==';
   const CURSOR_SVG = 'data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2716%27%20height=%2716%27%3E%3Crect%20x=%272%27%20y=%272%27%20width=%2712%27%20height=%2712%27%20fill=%27%2322cc88%27%20stroke=%27%23181718%27%20stroke-width=%272%27/%3E%3C/svg%3E';
   /** 테스트·예시용 16×16 도트 (8배 확대본) */
